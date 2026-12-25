@@ -22,6 +22,8 @@ celerybeat-schedule*
 !/evals/reports/
 /evals/reports/*
 !/evals/reports/*.md
+# ...and our own evaluation datasets (documents, expected answers and the script that builds them)
+!/evals/datasets/
 
 .DS_Store
 

@@ -1,5 +1,5 @@
 """What the document reader is told. Change a PROMPT_VERSION with any wording change: it is logged with every call."""
-PROMPT_VERSION = "read-v3"
+PROMPT_VERSION = "read-v4"   # v4: admission_type (day care) for change request M7
 LABEL_PROMPT_VERSION = "label-v1"
 
 SYSTEM = (
@@ -19,6 +19,8 @@ PROMPT = """Read this page from a health insurance claim and return ONE JSON obj
    - patient_name: the patient's name in English letters. If written in Hindi/Devanagari, transliterate it and put the
      original in "notes".
    - patient_age: number of years. diagnosis: as written, without ICD code; put the ICD code in icd_code.
+   - admission_type: the type of admission or case if printed, e.g. "Day Care", "Day-care procedure", "Inpatient",
+     "Emergency", "Planned". Copy it as printed; null if the page does not say.
 3. room (bills only): {"text": room line as printed, "type": "normal" or "icu", "rate_per_day": number, "days": number, "box": [...]}
 4. line_items (bills only): EVERY charge row in order, [{"description", "quantity", "rate", "amount", "box"}].
    Do not include the TOTAL row, subtotals, tax summary or amount-in-words as items. Keep discounts as negative amounts.
@@ -29,7 +31,7 @@ PROMPT = """Read this page from a health insurance claim and return ONE JSON obj
 JSON keys:
 {"page_type", "language", "handwritten", "hospital", "patient_name", "patient_age", "patient_sex", "date_of_birth",
  "policy_number", "member_name", "plan", "sum_insured", "bill_number", "bill_date", "admission_date", "discharge_date",
- "diagnosis", "icd_code", "procedure", "doctor", "document_date", "room", "line_items", "printed_total",
+ "admission_type", "diagnosis", "icd_code", "procedure", "doctor", "document_date", "room", "line_items", "printed_total",
  "is_accident", "eyes", "notes"}
 """
 

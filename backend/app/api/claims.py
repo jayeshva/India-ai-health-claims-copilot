@@ -28,7 +28,7 @@ def list_claims(status: str | None = None, source: str | None = Query(None), q: 
 
 
 @router.post("")
-async def upload_claim(claim_id: str = Form(...), policy_number: str = Form(...), claim_type: str = Form("hospitalisation"),
+async def upload_claim(claim_id: str = Form(...), policy_number: str = Form(...), claim_type: str | None = Form(None),
                        network: str | None = Form(None), fresh: bool = Form(False), agent_review: str | None = Form(None),
                        files: list[UploadFile] | None = None,
                        x_officer: str = Depends(actor)):
@@ -147,6 +147,17 @@ def review(pk: str, body: Review, db: Session = Depends(get_db), x_officer: str 
                                                  payable_amount=body.payable_amount, reason_code=body.reason_code,
                                                  push_to_core=body.push_to_core), x_officer)
     return {"ok": True, "version": version}
+
+
+class NetworkIn(BaseModel):
+    network: bool
+
+
+@router.put("/{pk}/network")
+def set_network(pk: str, body: NetworkIn, db: Session = Depends(get_db), x_officer: str = Depends(actor)):
+    """Set whether the hospital is in Starr's network when it is not known (M7), then price the claim again."""
+    svc.set_network(db, pk, body.network, x_officer)
+    return {"ok": True}
 
 
 @router.post("/{pk}/agent-review")

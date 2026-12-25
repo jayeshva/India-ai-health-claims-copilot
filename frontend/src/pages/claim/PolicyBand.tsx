@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { createPortal } from 'react-dom'
 import { AlertTriangle, Check, ChevronDown } from 'lucide-react'
 import { PLAN_NAMES, dateFmt } from '../../lib/format'
+import { api } from '../../lib/api'
 import { Money } from '../../components/ui'
 import { usePolicyTerms } from '../../hooks/usePolicyTerms'
 
@@ -15,7 +16,43 @@ export function BandCell({ label, children, sub }: { label: string; children: Re
   )
 }
 
-export function PolicyBand({ c, nights }: { c: any; nights: number | null }) {
+const CLAIM_TYPES: Record<string, string> = { daycare: 'Day-care', inpatient: 'Inpatient', hospitalisation: 'Inpatient' }
+const NETWORK_SOURCES: Record<string, string> = { intake: 'as sent with the claim', officer: 'set by an officer', 'hospital list': 'on the network list' }
+
+/** Whether the hospital is in Starr's network (M7: 15% co-pay outside it). Unknown: the officer sets it, and the
+ *  claim is priced again (pages already read are reused). */
+function NetworkStatus({ c, onChanged }: { c: any; onChanged?: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState<string | null>(null)
+  const [editing, setEditing] = useState(false)
+  const decided = c.status === 'decided'
+  async function set(v: boolean) {
+    setBusy(true); setErr(null)
+    try { await api(`/api/claims/${c.id}/network`, { method: 'PUT', json: { network: v } }); setEditing(false); onChanged?.() }
+    catch (e: any) { setErr(e.message) } finally { setBusy(false) }
+  }
+  if (c.network != null && !editing) {
+    return (
+      <span title={NETWORK_SOURCES[c.network_source] || undefined}>
+        {c.network ? 'Network hospital' : 'Non-network hospital'}
+        {c.network_source === 'officer' && !decided &&
+          <button type="button" className="ml-1.5 text-ledger hover:text-ledger-2" onClick={() => setEditing(true)}>change</button>}
+      </span>
+    )
+  }
+  if (decided) return <span>Network status unknown</span>
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-normal">
+      <span className="text-ochre font-medium">Network unknown:</span>
+      <button type="button" disabled={busy} className="text-ledger hover:text-ledger-2 font-medium disabled:opacity-50" onClick={() => set(true)}>in network</button>
+      <span className="text-ink-4">/</span>
+      <button type="button" disabled={busy} className="text-ledger hover:text-ledger-2 font-medium disabled:opacity-50" onClick={() => set(false)}>outside</button>
+      {err && <span className="text-signal">{err}</span>}
+    </span>
+  )
+}
+
+export function PolicyBand({ c, nights, onChanged }: { c: any; nights: number | null; onChanged?: () => void }) {
   const { p, f, pack, packs, si, t, age, terms, room } = usePolicyTerms(c)
   const [open, setOpen] = useState(false)
   const ref = useRef<HTMLDivElement>(null)
@@ -51,10 +88,12 @@ export function PolicyBand({ c, nights }: { c: any; nights: number | null }) {
           <BandCell label="Sum insured" sub={room ? `Room up to ${room}` : undefined}>{si ? <Money v={si} /> : '—'}</BandCell>
           <BandCell label="Insured" sub={[p.gender, age != null ? `${age} yrs` : null].filter(Boolean).join(' · ') || undefined}>{p.member_name || c.patient_name || '—'}</BandCell>
           <BandCell label="Covered since" sub={t ? `${t.text} at admission` : undefined}>{p.first_policy_start_date ? dateFmt(p.first_policy_start_date) : '—'}</BandCell>
-          <BandCell label="Stay" sub={<>{nights !== null ? `${nights} night${nights === 1 ? '' : 's'} · ` : ''}<span className="capitalize">{c.claim_type?.replace('_', ' ')}</span></>}>
+          <BandCell label="Stay" sub={<>{nights !== null ? `${nights} night${nights === 1 ? '' : 's'} · ` : ''}
+            <span className={c.claim_type === 'daycare' ? 'text-ledger font-medium' : ''} title={f.claim_type_reason || undefined}>
+              {CLAIM_TYPES[c.claim_type] || c.claim_type}{f.claim_type_reason ? ` (${f.claim_type_reason})` : ''}</span></>}>
             {f.admission_date ? <>{dateFmt(f.admission_date)} – {dateFmt(f.discharge_date)}</> : '—'}
           </BandCell>
-          <BandCell label="Hospital" sub={c.network == null ? undefined : c.network ? 'Network hospital' : 'Non-network'}>{f.hospital || '—'}</BandCell>
+          <BandCell label="Hospital" sub={c.status === 'ready' || c.status === 'decided' || c.network != null ? <NetworkStatus c={c} onChanged={onChanged} /> : undefined}>{f.hospital || '—'}</BandCell>
         </div>
         <div className="bg-paper rounded-b-2xl px-4 py-2.5 flex flex-wrap items-center gap-x-4 gap-y-2 border-t hair">
           <span className="section-label">Policy checks</span>

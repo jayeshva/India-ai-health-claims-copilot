@@ -9,7 +9,7 @@ import { CountBadge, Empty, PageHeader } from '../components/ui'
 
 const TASKS: Record<string, string> = { read_page: 'Read pages', label_item: 'Label bill lines', officer_chat: 'Officer chat' }
 const SOURCES: [string, string][] = [['', 'All sources'], ['upload,dataset,eval_hook', 'Live claims'], ['eval_run', 'Evaluation runs']]
-const SRC_LABEL: Record<string, string> = { upload: 'Uploaded', dataset: 'Development pack', eval_hook: 'Eval hook', eval_run: 'Evaluation run', none: 'Not linked' }
+const SRC_LABEL: Record<string, string> = { upload: 'Uploaded', dataset: 'Development pack', eval_hook: 'Eval hook', eval_run: 'Evaluation run', deleted: 'Deleted claim', none: 'Not linked' }
 type SortKey = 'cost_inr' | 'calls' | 'input_tokens' | 'received_at'
 
 function Share({ v, max }: { v: number; max: number }) {
@@ -50,7 +50,8 @@ const VIEWS: [string, string, string][] = [
   ['top', 'Top 10 by cost', 'The ten most expensive claims'],
   ['failed', 'With failed calls', 'Claims where at least one model call failed'],
   ['above_avg', 'Above average cost', 'Claims that cost more than the average claim in this range'],
-  ['unlinked', 'Not linked to a claim', 'Model calls not tied to any claim, e.g. policy compiles'],
+  ['deleted', 'Deleted claims', 'Model calls for claims that were deleted since; their spend is kept'],
+  ['unlinked', 'Not linked to a claim', 'Model calls never tied to a claim, e.g. policy compiles and embeddings'],
 ]
 
 export default function Costs() {
@@ -153,7 +154,7 @@ export default function Costs() {
           {VIEWS.map(([v, l, note]) => (
             <button key={v} type="button" title={note} onClick={() => { setView(v); reset() }}
               className={`h-7 px-2.5 rounded-full border text-[12.5px] inline-flex items-center gap-1.5 ${view === v ? 'border-ledger/40 bg-ledger-soft text-ledger-2 font-medium' : 'hair text-ink-2 hover:bg-paper-2'}`}>
-              {l}<CountBadge n={counts[v]} active={view === v} color={({ all: 'grey', top: 'teal', failed: 'red', above_avg: 'amber', unlinked: 'blue' } as const)[v as 'all']} />
+              {l}<CountBadge n={counts[v]} active={view === v} color={({ all: 'grey', top: 'teal', failed: 'red', above_avg: 'amber', deleted: 'grey', unlinked: 'blue' } as const)[v as 'all']} />
             </button>
           ))}
         </div>
@@ -167,7 +168,7 @@ export default function Costs() {
               </tr></thead>
               <tbody>
                 {rows.map((c: any) => {
-                  const key = c.claim_pk || '_none'
+                  const key = c.key || c.claim_pk || '_none'
                   const isOpen = open === key
                   return (
                     <Fragment key={key}>
@@ -175,6 +176,7 @@ export default function Costs() {
                         <td className="group-hover:!bg-paper-2"><ChevronRight size={14} className={`text-ink-4 transition-transform ${isOpen ? 'rotate-90' : ''}`} /></td>
                         <td className="group-hover:!bg-paper-2">
                           {c.claim_pk ? <><div className="font-mono text-[12.5px] text-ledger">{c.claim_id}</div><div className="text-[12px] text-ink-3 truncate max-w-[200px]">{c.patient || '—'}</div></>
+                            : c.source === 'deleted' ? <><div className="font-mono text-[12.5px] text-ink-2">{c.claim_id || 'Unknown ID'}</div><div className="text-[12px] text-ink-3">Claim deleted</div></>
                             : <span className="text-ink-3">Not linked to a claim</span>}
                         </td>
                         <td className="group-hover:!bg-paper-2 text-[12.5px] text-ink-2">{SRC_LABEL[c.source] || c.source}</td>

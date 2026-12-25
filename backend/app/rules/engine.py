@@ -11,11 +11,18 @@ from ..core.ledger import Ledger
 from ..core.money import ZERO
 from . import builtin  # noqa: F401  (registers rules)
 from .base import RULES, RuleContext
+from .builtin import when_ok
 from .packs import ClaimPack, clause_text, select
+
+
+# rules that read `when:` themselves (and word their own "not applied" line); the engine checks it for every other rule
+SELF_GATED = {"co_pay", "percent_cap", "exclude_category", "benefit_limit", "officer_check"}
+CLAIM_TYPE_NAMES = {"daycare": "Day-care claim", "inpatient": "Inpatient claim"}
 
 
 class Adjudication(BaseModel):
     decision: str
+    claim_type: str = "inpatient"
     payable_amount: Decimal
     total_billed: Decimal
     deduction_pct: Decimal
@@ -31,13 +38,18 @@ def run_rules(facts: ClaimFacts, pack: ClaimPack) -> tuple[Ledger, dict]:
     ledger = Ledger.from_lines(facts.line_items)
     shared: dict = {}
     for cfg in pack.rules:
-        RULES.get(cfg["use"])(RuleContext(facts=facts, ledger=ledger, cfg=cfg, shared=shared))
+        ctx = RuleContext(facts=facts, ledger=ledger, cfg=cfg, shared=shared)
+        # any rule can be limited to some claims with `when:` (e.g. room rent only for inpatient claims, M7)
+        ok, why = (True, "") if cfg["use"] in SELF_GATED else when_ok(ctx, cfg.get("when"))
+        if not ok:
+            ledger.record(ctx.rule_id, ctx.clause, False, f"Not applied: {why}")
+            continue
+        RULES.get(cfg["use"])(ctx)
         if ledger.stopped:
             break
     ledger.finalise()
-    plan = pack.plan
     for e in ledger.entries:
-        e.quote = clause_text(plan, e.clause)
+        e.quote = clause_text(pack.plan, e.clause, pack)
     return ledger, shared
 
 
@@ -72,13 +84,15 @@ def adjudicate(facts: ClaimFacts, flags: list[FraudSignal] | None = None, *, ext
     ledger, shared = run_rules(facts, pack)
     doubts = list(dict.fromkeys([*(extra_doubts or []), *shared.get("doubts", [])]))
     decision, reasons = decide(facts, ledger, pack, flags, doubts)
+    kind = CLAIM_TYPE_NAMES.get(facts.claim_type, facts.claim_type)
+    reasons = [f"{kind}" + (f" ({facts.claim_type_reason})" if facts.claim_type_reason else ""), *reasons]
     billed = ledger.billed
     payable = ledger.payable or ZERO
     # the clauses that priced the claim. A fraud flag's clause (7.4) stays on the flag and in the reasons: it sends the
     # claim to an officer but changes no amount, so it is not cited for the payable (as in the gold answers).
     clauses = sorted({e.clause for e in ledger.entries if e.clause})
     return Adjudication(
-        decision=decision, payable_amount=payable, total_billed=billed,
+        decision=decision, claim_type=facts.claim_type, payable_amount=payable, total_billed=billed,
         deduction_pct=((billed - payable) / billed * 100).quantize(Decimal("0.01")) if billed else ZERO,
         reasons=reasons, clauses=clauses, ledger=ledger, pack=pack.key, pack_hash=pack.content_hash, doubts=doubts,
     )

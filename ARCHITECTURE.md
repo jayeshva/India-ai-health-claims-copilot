@@ -644,6 +644,15 @@ Two details that matter for the amounts and citations:
 - **Cited clauses are the ones that changed the amount.** A fraud flag's clause (7.4) stays on the flag and in the
   reasons: it sends the claim to an officer but moves no rupee.
 
+**Claim type and network (change request M7, admissions from 1 Jan 2027).**
+
+| | How |
+|---|---|
+| Claim type | `pipeline/claim_type.py`, after reconcile: `daycare` when the discharge summary says "day care" / "day-care" (admission type, diagnosis, procedure or notes) or admission and discharge fall on the same date; else `inpatient`. Stored on the claim, shown on the claim page, first line of the decision reasons, and in the hook result |
+| Day-care pricing | In `<plan>@2.0.0` the room-rent cap and proportionate deduction carry `when: {claim_type: inpatient}`; the engine skips them for day-care and records why. Non-payables, waiting periods, the cataract sub-limit and co-pay still run |
+| Network status | The sender's value (hook, upload) → the network hospital list (Settings → Network hospitals) → unknown, for the officer to set (`PUT /api/claims/{pk}/network`, which prices the claim again from reconcile). Unknown means no non-network co-pay, and the stress test shows its effect. In practice: the Starr test system always sends `network` (used as sent); the dev claims pack has none, which changes nothing because its claims are 2026 admissions priced by 1.0.0; the list starts empty and would be fed from Starr's provider list in production |
+| Co-pay | One `co_pay` rule with `parts` (age co-pay 6.1, non-network 15% 6.2), all on the same base after every other deduction, and `max_total_percent: 30`. The part that would pass the ceiling is reduced, and each part cites its own clause |
+
 #### Stress test
 
 Adjudication is re-run once for each plausible alternative reading: a different category for a line, or a date
@@ -850,7 +859,8 @@ The core knows nothing about specific claim types or percentages, so most change
 | Requirement | What changes |
 | --- | --- |
 | New co-pay percentage, age or condition | One line in a claim pack |
-| New claim type | A new claim pack |
+| New claim type | Detect it once (as `pipeline/claim_type.py` does for day-care), then `when: {claim_type: …}` on the rules it changes, in a new rule version |
+| New rule from a date (a new policy year) | A new rule version with its `effective_from` (M7: `<plan>/2.0.0.yaml` from 1 Jan 2027) |
 | New document type | A schema and a prompt |
 | New kind of calculation | One rule function and its test |
 | New fraud check | One detector function and its test |
@@ -862,7 +872,7 @@ A rule plug-in is a registered function:
 ```python
 @rule("co_pay")
 def co_pay(ctx: RuleContext) -> None:
-    ok, why = _when_ok(ctx, ctx.cfg.get("when"))      # e.g. when: {age_gte: 61}
+    ok, why = when_ok(ctx, ctx.cfg.get("when"))       # e.g. when: {age_gte: 61}, {network: false}
     if not ok:
         ...                                           # record "not applied" with the reason
     cut = ctx.ledger.deduct_claim(ctx.ledger.admissible() * D(ctx.cfg["percent"]) / 100,
@@ -896,6 +906,18 @@ README §6 has the full layout.
 2. **Prove it.** Add test claims with hand-calculated answers (unit tests, including either side of the cut-off) and new gold cases; replay existing claims and review every changed payment.
 3. **Publish.** Publishing bumps a stamp in the database and every API and worker reloads the rules within 5 seconds, with no restart. Database migrations only add columns, so a running worker never meets a column it doesn't know.
 4. **Record.** A changelog entry and an evaluation report, before and after.
+
+**How M7 was rolled out** (day-care claims and the 15% non-network co-pay, from 1 Jan 2027; [CHANGELOG.md](CHANGELOG.md)):
+
+| Concern | What keeps it safe |
+| --- | --- |
+| Claims already queued or being processed | The rule version is picked by admission date when the claim is adjudicated. Every claim admitted before 1 Jan 2027 still gets `<plan>@1.0.0`, before or after the release, so nothing in the queue changes price |
+| A worker on the old image picks up a job | It prices with 1.0.0, which is right for every pre-2027 claim. The new versions are new files in the image and the bucket; workers reload rules within 5 s |
+| Database | One added column (`claims.network_source`) and `hospitalisation` renamed to `inpatient`; the code reads both, so old and new workers run side by side |
+| Pages read with the old reader prompt | The claim type still comes from the same-date rule and the diagnosis, procedure and notes; only the printed admission type is new |
+| Test hook | The result only gains `claim_type`; every other key is as before |
+| Decided claims | Never re-priced: their decision, rule version and its hash are stored with them |
+| Proof before release | 26 unit tests (either side of the cut-off, the brief's ₹35,000 example, the 30% ceiling, day-care keeping non-payables, the cataract sub-limit and waiting periods), the full gold-20 run again, and the new `m7` dataset run on the old and new rules |
 
 Example: if a new 20% co-pay applied to CLM003, the replay would show its payment moving from ₹83,767 to ₹67,013 before release.
 
@@ -1006,6 +1028,7 @@ Measure today’s officer minutes, turnaround and error rate first, then agree t
 - [x] Decision stress test
 - [x] Officer chat limited to one claim's documents
 - [x] Policy vector store (pgvector) and the optional AI agent review
+- [x] Change request M7: day-care claims and the non-network co-pay, as rule versions from 1 Jan 2027
 
 ## Decisions taken on the open questions
 

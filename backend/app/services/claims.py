@@ -96,7 +96,7 @@ def claim_detail(db: Session, pk: str, officer: str | None) -> dict:
     decisions = db.execute(select(Decision).where(Decision.claim_pk == pk).order_by(Decision.version)).scalars().all()
     outbox = db.execute(select(OutboxItem).where(OutboxItem.claim_pk == pk).order_by(OutboxItem.id)).scalars().all()
     return {**summary(c), "facts": c.facts, "policy": c.policy, "fraud": c.fraud or [], "adjudication": c.adjudication,
-            "stress": c.stress, "result": c.result, "agent": c.agent, "agent_review": bool(c.agent_review), "files": files, "cost_inr": c.cost_inr, "network": c.network,
+            "stress": c.stress, "result": c.result, "agent": c.agent, "agent_review": bool(c.agent_review), "files": files, "cost_inr": c.cost_inr, "network": c.network, "network_source": c.network_source,
             "steps": [{"step": s.step, "status": s.status, "attempts": s.attempts, "latency_ms": s.latency_ms, "cost_inr": s.cost_inr,
                        "detail": s.detail, "error": s.error, "started_at": s.started_at.isoformat() if s.started_at else None}
                       for s in c.steps],
@@ -149,6 +149,21 @@ def requeue(db: Session, c: Claim, from_step: str | None, fresh: bool, actor: st
     db.commit()
     audit.log("retry", actor=actor, claim_pk=pk, detail={"from_step": from_step, "fresh": fresh})
     enqueue("process_claim", {"claim_pk": pk, "trigger": {"by": actor, "from_step": from_step}, **({"fresh": True} if fresh else {})})
+
+
+def set_network(db: Session, pk: str, network: bool, actor: str) -> None:
+    """The officer says whether the hospital is in Starr's network (M7: 15% co-pay outside it). The claim is priced
+    again from reconcile: pages already read are reused, so no document is read twice."""
+    c = get(db, pk)
+    if c.status == "decided":
+        raise Conflict("an officer has already decided this claim")
+    if c.status in ("queued", "processing"):
+        raise Conflict("the claim is being processed; try again when it is ready")
+    before = c.network
+    c.network, c.network_source = bool(network), "officer"
+    db.commit()
+    audit.log("network_set", actor=actor, claim_pk=pk, detail={"network": bool(network), "before": before})
+    requeue(db, c, "reconcile", False, actor)
 
 
 def request_agent_review(db: Session, pk: str, actor: str) -> dict:

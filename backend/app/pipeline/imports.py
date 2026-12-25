@@ -32,9 +32,9 @@ ZIP_STRUCTURE = {
     "layout": ["claims_index.json", "claims/<CLAIM_ID>/<file>.pdf | .jpg | .png | .tif | .webp"],
     "fields": {"claim_id": "required, e.g. CLM101", "policy_number": "required, e.g. STH2402405",
                "files": "required, file names inside claims/<CLAIM_ID>/ in reading order",
-               "claim_type": "optional, default hospitalisation", "network": "optional, true | false"},
+               "network": "optional, true | false (else looked up from the hospital)"},
     "example": [{"claim_id": "CLM101", "policy_number": "STH2402405", "files": ["discharge.pdf", "bill.pdf", "IMG_0042.jpg"],
-                 "claim_type": "hospitalisation", "network": True}],
+                 "network": True}],
 }
 
 
@@ -128,7 +128,7 @@ def import_zip(data: bytes, fresh: bool, actor: str, filename: str) -> dict:
             skipped.append({"claim_id": cid, "reason": "missing file(s): " + ", ".join(missing[:5])})
             continue
         try:
-            pk = create_claim(cid, pol, got, source="upload", claim_type=c.get("claim_type") or "hospitalisation",
+            pk = create_claim(cid, pol, got, source="upload", claim_type=c.get("claim_type"),
                               network=_network(c.get("network")), actor=actor, fresh=fresh)
         except IntakeError as e:
             skipped.append({"claim_id": cid, "reason": str(e)})

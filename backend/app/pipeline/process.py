@@ -160,7 +160,10 @@ def process_claim(claim_pk: str) -> None:
         init_steps(s, c)
         c.status = "processing"
         claim_id, policy_number, profile, pack_version = c.claim_id, c.policy_number, c.profile, c.pack_version
-        claim_type, network, received, scope = c.claim_type, c.network, c.received_at.date(), c.eval_run_id or "live"
+        network, network_source, received, scope = c.network, c.network_source, c.received_at.date(), c.eval_run_id or "live"
+        test_claim = c.source in ("eval_hook", "eval_run")
+        if network_source == "hospital list":     # looked up again each time, so a change to the list applies
+            network, network_source = None, None
     audit.log("processing_started", claim_pk=claim_pk)
     state: dict = {}
 
@@ -177,17 +180,24 @@ def process_claim(claim_pk: str) -> None:
     page_objs = [{**p, "reading": PageReading(**p["reading"])} for p in pages if p["reading"]]
 
     def do_reconcile():
-        facts, doubts = reconcile(claim_id, policy_number, page_objs, claim_type=claim_type, network=network)
+        facts, doubts = reconcile(claim_id, policy_number, page_objs, network=network, network_source=network_source)
         state["facts"], state["doubts"] = facts, doubts
         trace.log("step", "Agreed facts", data={"patient": facts.patient_name, "admission": str(facts.admission_date), "discharge": str(facts.discharge_date),
                                                "diagnosis": facts.diagnosis, "hospital": facts.hospital, "line_total": str(facts.line_total),
                                                "printed_total": str(facts.printed_total), "room": facts.room.model_dump(mode="json"),
-                                               "conditions": facts.conditions, "accident": facts.is_accident})
+                                               "conditions": facts.conditions, "accident": facts.is_accident,
+                                               "claim_type": facts.claim_type, "network": facts.network,
+                                               "network_source": facts.network_source})
+        trace.log("step", f"Claim type {facts.claim_type}: {facts.claim_type_reason}")
+        trace.log("step", "Network hospital: " + ("unknown, officer to set it" if facts.network is None
+                                                  else f"{'yes' if facts.network else 'no'} (from {facts.network_source})"),
+                  level="warn" if facts.network is None else "info")
         for n in facts.notes:
             trace.log("step", n, level="warn")
         for d in doubts:
             trace.log("step", f"Doubt raised: {d.replace('_', ' ')}", level="warn")
-        return f"{len(facts.line_items)} lines, billed ₹{facts.line_total:,.0f}" + (f"; {len(facts.notes)} notes" if facts.notes else ""), 0
+        return (f"{facts.claim_type}, {len(facts.line_items)} lines, billed ₹{facts.line_total:,.0f}"
+                + (f"; {len(facts.notes)} notes" if facts.notes else "")), 0
     _run_step(claim_pk, "reconcile", do_reconcile)
     facts: ClaimFacts = state["facts"]
 
@@ -222,7 +232,7 @@ def process_claim(claim_pk: str) -> None:
 
     def do_fraud():
         ctx = FraudContext(claim_pk=claim_pk, received=received, scope=scope, pages=pages,
-                           file_shas=sorted({p["file_sha"] for p in pages}))
+                           file_shas=sorted({p["file_sha"] for p in pages}), test_claim=test_claim)
         flags = run_all(facts, ctx)
         save_fingerprints(facts, ctx)
         state["flags"] = flags
@@ -273,6 +283,9 @@ def process_claim(claim_pk: str) -> None:
         c.adjudication = adj.model_dump(mode="json") if adj else None
         c.stress = state["stress"]
         c.patient_name = facts.patient_name
+        c.claim_type = facts.claim_type
+        if c.network_source != "officer":
+            c.network, c.network_source = facts.network, facts.network_source
         c.plan = facts.policy.plan if facts.policy else None
         c.total_billed = float(facts.line_total)
         if adj:
@@ -287,6 +300,7 @@ def process_claim(claim_pk: str) -> None:
                        "discharge_date": facts.discharge_date.isoformat() if facts.discharge_date else None,
                        "diagnosis": facts.diagnosis, "total_billed": int(facts.line_total)},
             "fraud_flags": c.flags,
+            "claim_type": facts.claim_type,      # M7: inpatient | daycare. Every other key is as the contract states
         }
         c.cost_inr = float(sum(sr.cost_inr for sr in c.steps))
         c.status, c.stage, c.progress, c.ready_at, c.error = "ready", None, 1.0, now(), None

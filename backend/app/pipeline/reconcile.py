@@ -10,6 +10,7 @@ from decimal import Decimal
 from ..core.facts import ClaimFacts, DocIdentity, LineItem, RoomInfo, SourceRef
 from ..documents.categorise import categorise, conditions_for, looks_accidental
 from ..documents.schema import PageReading, parse_date, parse_int, parse_money
+from .claim_type import detect_claim_type, resolve_network
 
 PRIORITY = {  # which document type is trusted first for each field
     "patient_name": ["discharge", "bill", "id", "prescription", "lab"],
@@ -38,10 +39,11 @@ def _src(page: dict, box=None, text=None) -> SourceRef:
                      page_type=page["reading"].page_type, bbox=box, text=None if text is None else str(text))
 
 
-def reconcile(claim_id: str, policy_number: str, pages: list[dict], *, claim_type: str = "hospitalisation",
-              network: bool | None = None) -> tuple[ClaimFacts, list[str]]:
-    """pages: [{id, file, page_no, reading: PageReading}] in document order."""
-    facts = ClaimFacts(claim_id=claim_id, policy_number=policy_number, claim_type=claim_type, network=network)
+def reconcile(claim_id: str, policy_number: str, pages: list[dict], *, claim_type: str | None = None,
+              network: bool | None = None, network_source: str | None = None) -> tuple[ClaimFacts, list[str]]:
+    """pages: [{id, file, page_no, reading: PageReading}] in document order.
+    claim_type is accepted for older callers and ignored: the documents decide it (pipeline/claim_type.py)."""
+    facts = ClaimFacts(claim_id=claim_id, policy_number=policy_number)
     doubts: list[str] = []
     by_type: dict[str, list[dict]] = {}
     for p in pages:
@@ -188,4 +190,6 @@ def reconcile(claim_id: str, policy_number: str, pages: list[dict], *, claim_typ
         rooms = [li for li in line_items if li.category in ("room_rent", "icu")]
         if rooms:
             facts.room.days = int((sum(li.amount for li in rooms) / facts.room.rate_per_day).to_integral_value())
+    detect_claim_type(facts, pages)
+    resolve_network(facts, network, network_source)
     return facts, doubts

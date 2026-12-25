@@ -208,11 +208,16 @@ def load_policy(plan: str) -> dict:
     return yaml.safe_load(p.read_text())
 
 
-def clause_text(plan: str, clause: str | None) -> str | None:
+def clause_text(plan: str, clause: str | None, pack: ClaimPack | None = None) -> str | None:
+    """The wording of a clause. With the rule version that priced a claim: that version's own text first, then the
+    newest version that started no later than it, so a 2026 claim never quotes wording from the 2027 policy year."""
     if not clause:
         return None
+    if pack and str(clause) in pack.clauses:
+        return pack.clauses[str(clause)]
     # the newest live pack that carries its own clause text (published by the compile pipeline) wins
-    for p in sorted((p for p in load_all() if p.plan == plan and p.status == "active" and p.clauses),
+    for p in sorted((p for p in load_all() if p.plan == plan and p.status == "active" and p.clauses
+                     and (pack is None or p.effective_from <= pack.effective_from)),
                     key=lambda p: (p.effective_from, _vkey(p.version)), reverse=True):
         if str(clause) in p.clauses:
             return p.clauses[str(clause)]

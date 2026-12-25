@@ -32,7 +32,7 @@ def score_case(expected: dict, got: dict | None) -> dict:
     if not got:
         return {"decision_ok": False, "amount_ok": False, "amount_err": float(expected["payable_amount"]),
                 "fields": {f: False for f in FIELDS}, "flags_tp": [], "flags_fp": [], "flags_fn": list(expected.get("fraud_flags", [])),
-                "clauses_ok": False}
+                "clauses_ok": False, "claim_type_ok": False if expected.get("claim_type") else None}
     ef, gf = expected.get("fields", {}), got.get("fields", {})
     exp_flags, got_flags = set(expected.get("fraud_flags", [])), set(got.get("fraud_flags", []))
     exp_cl, got_cl = set(expected.get("policy_clauses", [])), set(got.get("clauses", []))
@@ -45,6 +45,8 @@ def score_case(expected: dict, got: dict | None) -> dict:
         "flags_tp": sorted(exp_flags & got_flags), "flags_fp": sorted(got_flags - exp_flags), "flags_fn": sorted(exp_flags - got_flags),
         "clauses_ok": exp_cl == got_cl if exp_cl else None,
         "clauses_jaccard": (len(exp_cl & got_cl) / len(exp_cl | got_cl)) if (exp_cl | got_cl) else 1.0,
+        # M7: scored only when the case says which type it is (the gold-20 answers predate claim types)
+        "claim_type_ok": (got.get("claim_type") == expected["claim_type"]) if expected.get("claim_type") else None,
     }
 
 
@@ -71,6 +73,7 @@ def aggregate(cases: list[dict]) -> dict:
     lat = [c.get("latency_ms", 0) for c in done]
     cost = [c.get("cost_inr", 0) for c in done]
     cl = [s["clauses_ok"] for s in sc if s.get("clauses_ok") is not None]
+    ct = [s["claim_type_ok"] for s in sc if s.get("claim_type_ok") is not None]
     by_decision: dict[str, dict] = {}
     for c in done:
         e = c["expected"]["decision"]
@@ -90,6 +93,7 @@ def aggregate(cases: list[dict]) -> dict:
         "fraud": {"tp": tp, "fp": fp, "fn": fn,
                   "precision": tp / (tp + fp) if tp + fp else None, "recall": tp / (tp + fn) if tp + fn else None},
         "citation_accuracy": sum(cl) / len(cl) if cl else None,
+        "claim_type_accuracy": sum(ct) / len(ct) if ct else None,
         "cost_inr_per_claim": mean(cost),
         "latency_ms_median": median(lat), "latency_ms_max": max(lat),
         "confusion": by_decision,

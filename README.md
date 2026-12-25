@@ -48,6 +48,7 @@ seconds while the API starts.
 
 | Sign-in | Password | Role |
 |---|---|---|
+| `admin@claimproof.com` | `Admin@Admin2026` | administrator: settings, users, rules, policies, evaluations, costs (**for testing only**) |
 | `officer1@claimproof.com` | `Officer1@demo` | claims officer |
 | `officer2@claimproof.com` | `Officer2@demo` | claims officer |
 | `officer3@claimproof.com` | `Officer3@demo` | claims officer |
@@ -58,8 +59,11 @@ These are shared test accounts: no password change is asked for, and their passw
 reviewer can never lock the others out. They are created, and put back as listed, by every deploy
 (`DEMO_OFFICERS=true` and `DEMO_OFFICER_PASSWORD=Officer{n}@demo` in `deploy/gcp/config.env`; the code holds no
 password). An officer sees the queue, the
-claim workbench (with the assistant and the AI agent review) and their own dashboard. The administrator account
-(Settings, rules, evaluations) is kept private.
+claim workbench (with the assistant and the AI agent review) and their own dashboard.
+
+**The administrator login is shared for testing and review only.** Please do not change its password, users, AI
+connections or Starr settings, and keep evaluation runs small: they make real, billed model calls. It will be
+changed after the review period.
 
 **Eval hook (no sign-in):** `POST https://136.81.84.225.nip.io/api/eval/claims`, see [4.1](#41-eval-hook-automated-test-contract).
 
@@ -82,7 +86,7 @@ claim workbench (with the assistant and the AI agent review) and their own dashb
 | Evaluations with reports, cost and latency per claim | ✅ done | [EVALS.md](EVALS.md) |
 | Google Cloud deploy (Cloud Run, Cloud SQL, GCS, on-demand workers) | ✅ done | asia-south1 |
 | ICU room-limit fix (CLM002, CLM007, CLM014) | ✅ done | unit tests from the bills; deployed, next evaluation run measures it |
-| Change request M7 (day-care, non-network co-pay from 1 Jan 2027) | ⏳ in progress | rolled out as new rule versions by admission date ([ARCHITECTURE.md](ARCHITECTURE.md)) |
+| Change request M7 (day-care, non-network co-pay from 1 Jan 2027) | ✅ done | rule versions `<plan>@2.0.0` by admission date, 26 unit tests, `m7` eval dataset ([CHANGELOG.md](CHANGELOG.md)) |
 
 ## 1. Run it locally
 
@@ -301,7 +305,7 @@ step, is in [ARCHITECTURE.md](ARCHITECTURE.md).
 | **Runtime** | One backend image runs as API, worker or migrate. Locally Docker Compose; on Google Cloud, Cloud Run (API), an on-demand Cloud Run job (workers), Cloud SQL, Cloud Storage, all in asia-south1 |
 | **Queue** | Postgres `jobs` table with `FOR UPDATE SKIP LOCKED`; queues `claims`, `evals`, `policies`, `starr`. No Redis needed |
 | **Reading** | Gemini vision fills a fixed form per page, values copied exactly as printed, with a box for each. Code validates and reconciles; contradictions become doubts |
-| **Money** | Versioned claim packs (`backend/config/claim_packs/<plan>/<version>.yaml`) picked by admission date. Rules write a rupee ledger; each deduction cites its clause and pages |
+| **Money** | Versioned claim packs (`backend/config/claim_packs/<plan>/<version>.yaml`) picked by admission date (`1.0.0` before 1 Jan 2027, `2.0.0` from then: day-care claims, 15% non-network co-pay). Rules write a rupee ledger; each deduction cites its clause and pages |
 | **Decision** | query (fraud flag or blocking doubt), reject, approve (deduction under 5%) or partial. A stress test re-runs the rules on alternative readings |
 | **Agent review** | Optional LangGraph agent with read-only tools (policy, pgvector search, prior claims, calc) and fact checks; compared with the pipeline, never applied |
 | **Policies** | Policy PDFs compile into draft rule versions; a person publishes; every process reloads within 5 s. Policy text is searchable by effective date (pgvector) |
@@ -326,8 +330,23 @@ GET <status_url>
 → {"status": "queued" | "processing" | "ready" | "failed",
    "result": {"decision": "...", "payable_amount": 12345,
               "fields": {"patient_name", "admission_date", "discharge_date", "diagnosis", "total_billed"},
-              "fraud_flags": [...]}}
+              "fraud_flags": [...],
+              "claim_type": "inpatient" | "daycare"}}
 ```
+
+`claim_type` was added by change request M7; every other key is exactly as specified. `network` is used as sent:
+from 1 Jan 2027 a non-network hospital adds a 15% co-pay.
+
+**Where the network status comes from, by source of the claim**
+
+| Claim comes from | Network status | Effect |
+|---|---|---|
+| Starr test system (eval hook) | always sent as `"network": true \| false`; used exactly as sent | the hospital list and the officer are never needed |
+| Dev claims pack (`claims_index.json`) | the pack has no network field, so it is unknown (or matched from the hospital list, if one is kept) | none: every pack claim is admitted in 2026 and priced by `1.0.0`, which has no non-network co-pay, so payables are the same either way |
+| Workbench upload | chosen on the upload form, else matched from the hospital list, else unknown | unknown on a 2027 claim: no network co-pay yet; the claim page asks the officer, and the stress test shows the rupee effect |
+| Our evaluation datasets (`m7`) | each case carries `network` | as the hook |
+
+The network hospital list (Settings → Network hospitals) starts empty: neither the claims pack nor the Starr SOAP service publishes which hospitals are empanelled. In production it would be filled from Starr's provider list; it only ever marks a hospital as *in* the network, never outside it.
 
 The files are downloaded by a queued job, which blocks private addresses. A restart therefore never loses a
 submitted claim.
@@ -354,6 +373,26 @@ The scores, run history, the pipeline vs agent comparison and what each miss was
 Latest gold-20 run (on Google Cloud): 95% decisions, 85% payable exact, 100% fields, 100% fraud precision and
 recall, 75% citations, ₹1.53 and 9 s per claim. All three payable misses had one cause, now fixed (ICU room
 limit, 4.3); the next run measures the fix.
+
+**Change request M7, before and after.** The `m7` dataset has 7 claims of our own: day-care (M7-01, M7-06),
+non-network (M7-02, M7-03), both together (M7-04, M7-05), and a cut-off control admitted on 30 Dec 2026 (M7-07).
+"Before" runs them on today's rules (rules `1.0.0`); "after" on the rules in force by admission date.
+
+| `m7` dataset (7 claims) | Before (1.0.0) | After (by date) |
+|---|---|---|
+| Decision accuracy | 71% (5/7) | **100% (7/7)** |
+| Payable exact (±₹1) | 14% (1/7) | **100% (7/7)** |
+| Payable mean error | ₹4,208 | **₹0** |
+| Citation accuracy | 14% | **100%** |
+| Claim type accuracy | 100% | 100% |
+| Fields | 100% | 100% |
+| Cost / median time per claim | ₹0.62 / 6.9 s | ₹0.61 / 9.9 s |
+
+Runs on Google Cloud, release 20261225-102633: before [20261225-050707-9942](evals/reports/20261225-050707-9942.md),
+after [20261225-050704-8bda](evals/reports/20261225-050704-8bda.md). The only claim right before the change is the
+cut-off control M7-07, as it should be: it was admitted in 2026.
+
+The gold-20 set (all admitted in 2026) is run again after the change to show nothing moved.
 
 ---
 
@@ -469,6 +508,7 @@ These things are never committed:
 | [docs/deploy-gcp.md](docs/deploy-gcp.md) | Google Cloud architecture, deploying, operations, costs |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | the end-to-end design: architecture, decisions, risks |
 | [EVALS.md](EVALS.md) | evaluation results and run history |
+| [CHANGELOG.md](CHANGELOG.md) | what changed, why and when (change request M7) |
 
 ---
 

@@ -61,6 +61,12 @@ def _migrate() -> list[str]:
                     q = f"{schema}.{table.name}" if schema else table.name
                     conn.execute(text(f'ALTER TABLE {q} ADD COLUMN {col.name} {ddl}'))
                     added.append(f"{q}.{col.name}")
+    # change request M7: claim types are inpatient | daycare. Claims stored before said "hospitalisation".
+    with engine.begin() as conn:
+        for q in ("claims", f"{EVAL_SCHEMA}.claims"):
+            n = conn.execute(text(f"UPDATE {q} SET claim_type = 'inpatient' WHERE claim_type = 'hospitalisation'")).rowcount
+            if n:
+                added.append(f"{q}: {n} claim type(s) hospitalisation -> inpatient")
     moved = move_eval_claims()
     if moved:
         added.append(f"moved {moved} evaluation claim(s) to the {EVAL_SCHEMA} tables")

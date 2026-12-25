@@ -27,6 +27,7 @@ OFFICER = [
     ("GET", r"/api/claims/(?!pack)[^/]+(/(progress|audit|logs|summary|chat))?"),
     ("GET", r"/api/claims/(pages/[^/]+/image|files/[^/]+/original)"),
     ("POST", r"/api/claims/(?!delete$|import-zip$|import-pack$|rerun$)[^/]+/(review|retry|chat|agent-review)"),
+    ("PUT", r"/api/claims/[^/]+/network"),                         # M7: the officer sets an unknown network status
     ("GET", r"/api/agent/settings"),
     ("GET", r"/api/rules/.*"), ("POST", r"/api/rules/replay"),     # replay only calculates; it changes nothing
     ("GET", r"/api/policies/(documents|documents/[^/]+/file|runs|runs/[^/]+|storage|search|index)"),

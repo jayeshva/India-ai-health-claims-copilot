@@ -25,7 +25,7 @@ function Frame({ children }: { children: ReactNode }) {
           <ul className="mt-9 space-y-5">
             {([
               [FileCheck2, 'Evidence on every line', 'Each amount links to the bill page and the clause that allowed or reduced it.'],
-              [MapPin, 'Data stays in India', 'Documents and model processing are kept in Indian regions.'],
+              [MapPin, 'Data stays in India, or on your premises', 'Documents and model calls stay in Indian cloud regions, or fully on your own servers with local models.'],
               [ScrollText, 'Every action recorded', 'Sign-ins, decisions and changes go to a tamper-evident audit log.'],
             ] as const).map(([Icon, t, d]) => (
               <li key={t} className="flex gap-3.5">

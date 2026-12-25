@@ -1,0 +1,45 @@
+# Claim pack: which rules run, in what order, with which limits.
+# Never edit a published version: copy to a new version file instead.
+# Change request M7 (Starr Health, new policy year): claims admitted on or after 1 Jan 2027 are priced by this
+# version; claims admitted before keep family@1.0.0. One version covers both claim types (inpatient, daycare).
+plan: family
+version: 2.0.0
+status: active
+effective_from: 2027-01-01
+applies_by: admission_date          # admission_date | received_date
+changelog: "M7: day-care claims (no room-rent cap or proportionate deduction); 15% co-pay at a non-network hospital, on top of any age co-pay, total co-pay at most 30%"
+required_documents: [bill, discharge]
+
+rules:                              # executed top to bottom
+  - { use: waiting_period, id: initial_wait, days: 30, except: [accident], clause: "3.1" }
+  - { use: waiting_period, id: specific_wait, months: 24, clause: "3.2",
+      conditions: [cataract, inguinal hernia, hernia, knee replacement, hysterectomy, kidney stone] }
+  - { use: non_payables, clause: "5.1",
+      items: [admission kit, toiletries, attendant charges, documentation charges, gloves,
+              diet charges for attendant, telephone charges, cosmetic charges] }
+  # day-care claims have no room stay: no room-rent cap and no proportionate deduction (M7, clause 1.4)
+  - { use: room_rent_cap, clause: "4.1", when: { claim_type: inpatient }, normal: { amount: 6000 }, icu: { amount: 12000 } }
+  - { use: proportional_deduction, clause: "4.2", when: { claim_type: inpatient },
+      applies_to: [nursing, doctor_visit, surgeon, anaesthetist, ot] }
+  - { use: sub_limit, id: cataract_limit, condition: cataract, amount: 35000, per: eye, clause: "4.3" }
+  # after all other deductions: no age co-pay, plus 15% at a non-network hospital (6.2); never above 30% in total
+  - use: co_pay
+    id: co_pay
+    clause: "6.2"
+    max_total_percent: 30
+    parts:
+        - { id: non_network_co_pay, label: "non-network co-pay", percent: 15, when: { network: false }, clause: "6.2" }
+  - { use: sum_insured_limit, clause: "1.3" }
+
+decision:
+  approve_if_deduction_pct_below: 5
+  query_on_fraud: true
+  reject_when_nothing_payable: true
+
+# wording that is new or changed in the 2027 policy year; every other clause reads as before
+clauses:
+  "1.4": "Day care procedure means a treatment completed in under 24 hours that is payable without the 24-hour hospitalisation rule in 1.1: cataract surgery, dialysis, chemotherapy, lithotripsy, tonsillectomy and endoscopic procedures. A claim is a day-care claim when the discharge summary says day care, or the admission and discharge are on the same date. Clauses 4.1 and 4.2 do not apply to day-care claims; non-payables (5.1), waiting periods (Section 3), the cataract sub-limit (4.3) and co-payment (Section 6) still apply."
+  "4.1": Room rent limit. Room rent is payable up to INR 6,000 per day for a normal room and INR 12,000 per day for ICU. Not applicable to day-care claims (1.4).
+  "4.2": Proportionate deduction. If the insured stays in a room with rent above the limit in 4.1, room rent is paid up to the limit, and nursing charges, doctor visit charges, surgeon fees, anaesthetist fees and OT charges are paid in the same proportion as the room rent limit bears to the room rent actually charged. Pharmacy, implants, consumables and diagnostics are not reduced. Not applicable to day-care claims (1.4).
+  "6.1": "No age-based co-payment applies."
+  "6.2": "Treatment at a non-network hospital carries a co-payment of 15%, applied after all other deductions and in addition to any co-payment in 6.1. The total co-payment on a claim never exceeds 30%."

@@ -137,7 +137,7 @@ class PageReading(BaseModel):
 
 
 SCALAR_FIELDS = ["hospital", "patient_name", "patient_age", "patient_sex", "date_of_birth", "policy_number",
-                 "bill_number", "bill_date", "admission_date", "discharge_date", "printed_total", "diagnosis",
+                 "bill_number", "bill_date", "admission_date", "discharge_date", "admission_type", "printed_total", "diagnosis",
                  "icd_code", "procedure", "doctor", "document_date", "plan", "sum_insured", "member_name"]
 
 

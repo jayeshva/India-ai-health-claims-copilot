@@ -36,6 +36,48 @@ payables and 100% citations; the next evaluation run confirms it and its report 
 |---|---|---|---|---|---|---|---|---|
 | [20261224-144812-fbdf](evals/reports/20261224-144812-fbdf.md) | 24 Dec 2026 | in force | 95% | 85% | 100% | 100% / 100% | 75% | before the ICU fix |
 | [20261225-030847-647f](evals/reports/20261225-030847-647f.md) | 25 Dec 2026 | in force | 95% | 85% | 100% | 100% / 100% | 75% | on GCP, with the AI agent; before the ICU fix |
+| [20261225-050707-9942](evals/reports/20261225-050707-9942.md) | 25 Dec 2026 | 1.0.0 | 71% | 14% | 100% | — | 14% | dataset `m7`: M7 cases on the old rules (before) |
+| [20261225-050704-8bda](evals/reports/20261225-050704-8bda.md) | 25 Dec 2026 | in force | 100% | 100% | 100% | — | 100% | dataset `m7`: M7 cases on the new rules (after) |
+
+## Change request M7: the `m7` dataset
+
+Seven synthetic claims of our own, built by `evals/datasets/m7/generate.py` (typed bill and discharge summary per
+claim, reusing policy numbers and member names from the claims pack so the Starr core returns real members).
+Expected answers are worked out by hand from the brief; each case's arithmetic is in `evals/datasets/m7.json`.
+
+| Case | Plan | What it tests | Expected |
+|---|---|---|---|
+| M7-01 | Family | day-care (discharge says Day Care), network | approve ₹59,500 · 5.1 · daycare |
+| M7-02 | Senior | non-network inpatient: the brief's example, 20% + 15% capped at 30% | partial ₹35,000 · 5.1, 6.1, 6.2 |
+| M7-03 | Family | non-network inpatient, no age co-pay | partial ₹34,000 · 6.2 |
+| M7-04 | Senior | day-care dialysis AND non-network | partial ₹19,600 · 5.1, 6.1, 6.2 · daycare |
+| M7-05 | Senior | day-care cataract AND non-network: sub-limit, then 30% co-pay | partial ₹21,000 · 4.3, 5.1, 6.1, 6.2 · daycare |
+| M7-06 | Senior | day-care by date only (same-day discharge, no wording), network | partial ₹31,200 · 5.1, 6.1 · daycare |
+| M7-07 | Senior | cut-off control: admitted 30 Dec 2026, discharged 2027, non-network: old rules | partial ₹40,000 · 5.1, 6.1 |
+
+| Metric | Before (rules 1.0.0) | After (rules by date) |
+|---|---|---|
+| Decision accuracy | 71% (5/7) | **100% (7/7)** |
+| Payable exact (±₹1) | 14% (1/7) | **100% (7/7)** |
+| Payable mean error | ₹4,208 | **₹0** |
+| Citation accuracy | 14% | **100%** |
+| Claim type accuracy | 100% | 100% |
+| Fields | 100% | 100% |
+| Cost / median time per claim | ₹0.62 / 6.9 s | ₹0.61 / 9.9 s |
+
+Runs on Google Cloud, release 20261225-102633: before [20261225-050707-9942](evals/reports/20261225-050707-9942.md),
+after [20261225-050704-8bda](evals/reports/20261225-050704-8bda.md). The only claim right before the change is the
+cut-off control M7-07, as it should be: it was admitted in 2026.
+
+| Case | Before (1.0.0) | After | Why before was wrong |
+|---|---|---|---|
+| M7-01 | partial ₹54,833 | approve ₹59,500 | room cap and proportionate deduction applied to a day-care stay |
+| M7-02 | partial ₹40,000 | partial ₹35,000 | no non-network co-pay |
+| M7-03 | approve ₹40,000 | partial ₹34,000 | no non-network co-pay |
+| M7-04 | partial ₹19,886 | partial ₹19,600 | room cap on a day-care stay, and no non-network co-pay |
+| M7-05 | partial ₹24,000 | partial ₹21,000 | no non-network co-pay (the cataract sub-limit applied either way) |
+| M7-06 | partial ₹20,700 | partial ₹31,200 | room cap and proportionate deduction applied to a day-care stay |
+| M7-07 | partial ₹40,000 | partial ₹40,000 | right both times: admitted 30 Dec 2026, so today's rules |
 
 ## Pipeline vs AI agent (run 20261225-030847-647f, on GCP)
 

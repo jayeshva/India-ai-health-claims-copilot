@@ -15,7 +15,15 @@ Category = Literal[
 CATEGORIES: tuple[str, ...] = Category.__args__  # type: ignore[attr-defined]
 
 
-CLAIM_TYPES = ["hospitalisation"]      # the kinds of claim intake accepts; rules tell them apart with `when: claim_type`
+CLAIM_TYPES = ["inpatient", "daycare"]   # read from the documents (pipeline/claim_type.py); rules tell them apart with
+# `when: claim_type`. "hospitalisation" is what claims stored before change request M7 say: read it as inpatient.
+LEGACY_CLAIM_TYPES = {"hospitalisation": "inpatient"}
+
+
+def norm_claim_type(v: str | None) -> str:
+    v = (v or "").strip().lower().replace("-", "").replace(" ", "")
+    v = LEGACY_CLAIM_TYPES.get(v, v)
+    return v if v in CLAIM_TYPES else "inpatient"
 
 
 class SourceRef(BaseModel):
@@ -71,8 +79,10 @@ class RoomInfo(BaseModel):
 class ClaimFacts(BaseModel):
     claim_id: str
     policy_number: str
-    claim_type: str = "hospitalisation"
-    network: bool | None = None
+    claim_type: str = "inpatient"         # inpatient | daycare
+    claim_type_reason: str | None = None  # why: "discharge summary says 'Day care'", "admitted and discharged the same day"
+    network: bool | None = None           # treated at a Starr network hospital; None = unknown
+    network_source: str | None = None     # intake (test hook / upload) | officer | hospital list
 
     patient_name: str | None = None
     patient_age: int | None = None

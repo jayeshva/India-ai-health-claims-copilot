@@ -42,7 +42,7 @@ export default function AgentCard() {
           <label className="flex items-start gap-3 cursor-pointer">
             <input type="checkbox" className="mt-1" checked={data.live_default} disabled={busy} onChange={e => toggle(e.target.checked)} />
             <span className="text-[13px]"><span className="font-medium text-ink">Run it on every new claim</span>
-              <span className="block text-[12.5px] text-ink-3">Uploaded and Starr core claims. Up to {data.max_turns} model calls per claim. When this is off an officer can still run it on one claim, tick it on upload, or include it in an evaluation run.</span></span>
+              <span className="block text-[12.5px] text-ink-3">Uploaded claims and claims sent to the test hook (the hook result never waits for it). Up to {data.max_turns} model calls per claim. When this is off an officer can still run it on one claim, tick it on upload, or include it in an evaluation run.</span></span>
             {busy && <Loader2 size={14} className="animate-spin text-ink-3 mt-1" />}
           </label>
           {msg && <div className={`text-[12.5px] flex items-center gap-1.5 ${msg.ok ? 'text-good' : 'text-signal'}`}>{msg.ok && <Check size={13} />}{msg.text}</div>}

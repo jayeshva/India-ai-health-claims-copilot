@@ -13,8 +13,9 @@ class Claim(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)          # internal id
     claim_id: Mapped[str] = mapped_column(String(64), index=True)          # insurer claim id (may repeat across eval runs)
     policy_number: Mapped[str] = mapped_column(String(64), index=True)
-    claim_type: Mapped[str] = mapped_column(String(40), default="hospitalisation")
+    claim_type: Mapped[str] = mapped_column(String(40), default="inpatient")   # inpatient | daycare, from the documents
     network: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    network_source: Mapped[str | None] = mapped_column(String(20), nullable=True)  # intake | officer | hospital list
     source: Mapped[str] = mapped_column(String(20), default="upload")       # upload | eval_hook | eval_run | dataset
     eval_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     status: Mapped[str] = mapped_column(String(20), default="queued")       # queued|processing|ready|failed|decided

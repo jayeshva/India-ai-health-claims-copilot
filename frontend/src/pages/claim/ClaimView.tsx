@@ -116,7 +116,7 @@ export default function ClaimView({ pk, onClose, backLabel = 'Back' }: { pk?: st
           </div>
           <div ref={setSentinel} aria-hidden className="h-0" />
 
-          <PolicyBand c={c} nights={nights} />
+          <PolicyBand c={c} nights={nights} onChanged={reload} />
 
           <div className="mt-5 flex items-end gap-6 overflow-x-auto">
             {[['review', busy ? 'Progress' : 'Review'], ['summary', 'Summary'], ['log', 'Processing log'], ['history', 'History']].map(([k, l]) => (

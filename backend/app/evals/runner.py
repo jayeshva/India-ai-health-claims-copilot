@@ -57,7 +57,8 @@ def got_from_claim(c: Claim) -> dict | None:
     if not c.result:
         return None
     adj = c.adjudication or {}
-    return {**c.result, "clauses": adj.get("clauses", []), "reasons": adj.get("reasons", []), "pack": adj.get("pack")}
+    return {**c.result, "clauses": adj.get("clauses", []), "reasons": adj.get("reasons", []), "pack": adj.get("pack"),
+            "network": c.network}
 
 
 def got_from_agent(a: dict) -> dict:
@@ -92,7 +93,7 @@ def _eval_case(payload: dict) -> None:
         files = [_read_file(f) for f in exp["_files"]]
         pk = create_claim(claim_id, exp["_policy_number"], files, source="eval_run", profile=profile, pack_version=pack_version,
                           pk=EVAL_PREFIX + new_pk()[:14],
-                          eval_run_id=run_id, enqueue_job=False, claim_type=exp.get("_claim_type") or "hospitalisation",
+                          eval_run_id=run_id, enqueue_job=False, claim_type=exp.get("_claim_type"),
                           network=exp.get("_network"))
         with session() as s:
             s.get(EvalCase, payload["case_id"]).claim_pk = pk
@@ -183,6 +184,7 @@ def write_report(summ: dict) -> Path:
              f"| Field accuracy (micro F1) | {pct(m.get('field_f1_micro'))} |",
              f"| Fraud precision / recall | {pct((m.get('fraud') or {}).get('precision'))} / {pct((m.get('fraud') or {}).get('recall'))} |",
              f"| Citation accuracy | {pct(m.get('citation_accuracy'))} |",
+             *([f"| Claim type accuracy | {pct(m.get('claim_type_accuracy'))} |"] if m.get("claim_type_accuracy") is not None else []),
              f"| Cost per claim | ₹{m.get('cost_inr_per_claim', 0):.2f} |",
              f"| Latency median | {m.get('latency_ms_median', 0) / 1000:.1f} s |", ""]
     if m.get("agent"):
@@ -195,12 +197,13 @@ def write_report(summ: dict) -> Path:
                   f"Agent and pipeline agree on the decision for {pct(ag.get('decision_rate'))} of claims, on the payable for "
                   f"{pct(ag.get('payable_rate'))}, on everything (decision, payable, flags) for {pct(ag.get('full_rate'))}.", ""]
     lines += [
-             "| Claim | Expected | Got | Δ₹ | Fields |", "|---|---|---|---|---|"]
+             "| Claim | Expected | Got | Δ₹ | Fields | Type |", "|---|---|---|---|---|---|"]
     for c in summ["cases"]:
         e, g, sc = c["expected"], c.get("got") or {}, c.get("scores") or {}
         fields_ok = sum((sc.get("fields") or {}).values())
+        kind = f"{g.get('claim_type') or '—'}" + ("" if sc.get("claim_type_ok") is None else (" ✓" if sc["claim_type_ok"] else f" ✗ (expected {e.get('claim_type')})"))
         lines.append(f"| {c['claim_id']} | {e['decision']} ₹{e['payable_amount']:,} | {g.get('decision', '—')} ₹{g.get('payable_amount', 0) or 0:,} "
-                     f"| {sc.get('amount_err', 0):,.0f} | {fields_ok}/{len(sc.get('fields') or {})} |")
+                     f"| {sc.get('amount_err', 0):,.0f} | {fields_ok}/{len(sc.get('fields') or {})} | {kind} |")
     p = d / f"{summ['id']}.md"
     p.write_text("\n".join(lines) + "\n")
     storage.mirror_put(f"evals/reports/{summ['id']}.md", p.read_bytes())

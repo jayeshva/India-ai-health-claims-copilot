@@ -14,6 +14,7 @@ from ..agent import settings as agent_settings
 from ..connectors.starr_config import effective
 from ..core import audit, storage
 from ..core.jobs import enqueue, handler
+from ..core.facts import norm_claim_type
 from ..db import session
 from ..documents.render import sniff_mime
 from ..models import Claim, File
@@ -31,19 +32,21 @@ def new_pk() -> str:
 
 
 def create_claim(claim_id: str, policy_number: str, files: list[tuple[str, bytes, str | None]], *, source: str = "upload",
-                 claim_type: str = "hospitalisation", network: bool | None = None, profile: str | None = None,
+                 claim_type: str | None = None, network: bool | None = None, profile: str | None = None,
                  pack_version: str | None = None, eval_run_id: str | None = None, received_at: datetime | None = None,
                  enqueue_job: bool = True, actor: str = "system", pk: str | None = None, fresh: bool = False,
                  agent_review: bool | None = None) -> str:
-    """agent_review: also run the AI agent review once processed; None = the live default (Settings), off for evaluations."""
+    """agent_review: also run the AI agent review once processed; None = the live default (Settings), off for evaluations.
+    claim_type is only a starting value: the documents decide it (inpatient or daycare) when the claim is processed.
+    network: given by the sender (test hook, upload); None = unknown, then looked up from the hospital."""
     if not files:
         raise IntakeError("no files")
     with session() as s:
         c = s.get(Claim, pk) if pk else None
         if c is None:
             pk = pk or new_pk()
-            c = Claim(id=pk, claim_id=claim_id, policy_number=policy_number, source=source, claim_type=claim_type or "hospitalisation",
-                      network=network, profile=profile, pack_version=pack_version, eval_run_id=eval_run_id, status="queued",
+            c = Claim(id=pk, claim_id=claim_id, policy_number=policy_number, source=source, claim_type=norm_claim_type(claim_type),
+                      network=network, network_source="intake" if network is not None else None, profile=profile, pack_version=pack_version, eval_run_id=eval_run_id, status="queued",
                       agent_review=bool(agent_review) if source == "eval_run" else agent_settings.wanted(agent_review))
             if received_at:
                 c.received_at = received_at
@@ -111,7 +114,12 @@ def queue_from_urls(claim_id: str, policy_number: str, files: list[str], *, netw
     pk = new_pk()
     with session() as s:
         s.add(Claim(id=pk, claim_id=claim_id, policy_number=policy_number, source="eval_hook", network=network,
-                    claim_type=claim_type or "hospitalisation", status="queued", stage="download"))
+                    network_source="intake" if network is not None else None,
+                    claim_type=norm_claim_type(claim_type), status="queued", stage="download",
+                    # the row exists before the files arrive, so create_claim will not set this: follow the
+                    # "Run it on every new claim" setting here. The review is its own job after the result is
+                    # ready, so the hook's answer never waits for it and never changes because of it.
+                    agent_review=agent_settings.wanted(None)))
     enqueue("eval_ingest", {"pk": pk, "body": {"claim_id": claim_id, "policy_number": policy_number, "files": files,
                                                "network": network, "claim_type": claim_type, "fresh": fresh}}, max_attempts=1)
     return pk
@@ -123,7 +131,7 @@ def eval_ingest(payload: dict):
     try:
         files = [(*download(u), u) for u in b["files"]]
         create_claim(b["claim_id"], b["policy_number"], files, source="eval_hook", network=b.get("network"),
-                     claim_type=b.get("claim_type") or "hospitalisation", pk=pk, fresh=bool(b.get("fresh")))
+                     claim_type=b.get("claim_type"), pk=pk, fresh=bool(b.get("fresh")))
     except Exception as e:
         with session() as s:
             c = s.get(Claim, pk)

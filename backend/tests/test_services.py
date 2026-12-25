@@ -74,3 +74,16 @@ def test_eval_hook_intake_downloads_in_a_job_and_reports_the_contract_status(mon
         c.status, c.result = "decided", {"decision": "approve", "payable_amount": 10, "fields": {}, "fraud_flags": []}
     assert intake.hook_status(pk) == {"status": "ready", "result": {"decision": "approve", "payable_amount": 10, "fields": {}, "fraud_flags": []}}
     assert intake.hook_status("missing") is None
+
+
+def test_eval_hook_claims_follow_the_agent_review_setting(monkeypatch):
+    """The hook saves the claim before its files arrive; the "run on every new claim" setting must still apply."""
+    from app.agent import settings as agent_settings
+    migrate()
+    monkeypatch.setattr(agent_settings, "get", lambda: {"live_default": True})
+    on = intake.queue_from_urls("HOOK-A1", "STH1", ["https://files.example/a.pdf"], network=True)
+    monkeypatch.setattr(agent_settings, "get", lambda: {"live_default": False})
+    off = intake.queue_from_urls("HOOK-A2", "STH1", ["https://files.example/b.pdf"], network=True)
+    with session() as s:
+        assert s.get(Claim, on).agent_review is True
+        assert s.get(Claim, off).agent_review is False

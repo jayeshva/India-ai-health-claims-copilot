@@ -4,14 +4,16 @@ from __future__ import annotations
 import difflib
 from datetime import date
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from ..ai.providers.base import ADAPTERS
 from ..config import get_settings
 from ..core import audit
+from ..core.auth import actor
 from ..core.facts import CLAIM_TYPES
 from ..fraud.base import DETECTORS
+from ..pipeline import claim_type
 from ..rules import packs
 from ..rules.base import RULES
 from ..rules.replay import replay as run_replay
@@ -48,6 +50,23 @@ def list_packs():
 def registry():
     return {"rules": RULES.names(), "fraud_detectors": DETECTORS.names(), "provider_adapters": ADAPTERS.names(),
             "claim_types": CLAIM_TYPES}
+
+
+class HospitalsIn(BaseModel):
+    hospitals: list[str]
+
+
+@router.get("/network-hospitals")
+def get_network_hospitals():
+    """Hospitals empanelled with Starr. A bill from one of them is a network claim when the sender did not say (M7)."""
+    return {"hospitals": claim_type.network_hospitals()}
+
+
+@router.put("/network-hospitals")
+def put_network_hospitals(body: HospitalsIn, x_officer: str = Depends(actor)):
+    saved = claim_type.save_network_hospitals(body.hospitals)
+    audit.log("network_hospitals_saved", actor=x_officer, detail={"count": len(saved)})
+    return {"hospitals": saved}
 
 
 @router.get("/policies/{plan}")

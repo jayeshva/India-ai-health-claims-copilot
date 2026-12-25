@@ -44,7 +44,7 @@ def _claim(pk):
 
 def test_officer_chat(monkeypatch):
     monkeypatch.setattr(chat_service, "get_gateway", lambda profile=None: FakeGateway())
-    monkeypatch.setattr(grounding.packs, "clause_text", lambda plan, no: "Room rent is limited to 1% of the sum insured per day." if no == "4.1" else None)
+    monkeypatch.setattr(grounding.packs, "clause_text", lambda plan, no, pack=None: "Room rent is limited to 1% of the sum insured per day." if no == "4.1" else None)
     pk = "cccccccccccccccc"
     _claim(pk)
     with TestClient(app) as c:

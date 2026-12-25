@@ -5,12 +5,10 @@ import { api, useApi } from '../../lib/api'
 export function UploadDrawer({ onClose, onDone }: { onClose: () => void; onDone: (id: string) => void }) {
   const [claimId, setClaimId] = useState('')
   const [policy, setPolicy] = useState('')
-  const [type, setType] = useState('hospitalisation')
   const [network, setNetwork] = useState('')
   const [files, setFiles] = useState<File[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState<string | null>(null)
-  const { data: reg } = useApi<any>('/api/rules/registry')
   const { data: agentCfg } = useApi<any>('/api/agent/settings')
   const [agent, setAgent] = useState<boolean | null>(null)     // null: follow the default from Settings
   const agentOn = agent ?? !!agentCfg?.live_default
@@ -18,7 +16,7 @@ export function UploadDrawer({ onClose, onDone }: { onClose: () => void; onDone:
   async function submit() {
     setBusy(true); setErr(null)
     const fd = new FormData()
-    fd.append('claim_id', claimId); fd.append('policy_number', policy); fd.append('claim_type', type)
+    fd.append('claim_id', claimId); fd.append('policy_number', policy)
     if (network) fd.append('network', network)
     fd.append('agent_review', String(agentOn))
     files.forEach(f => fd.append('files', f))
@@ -36,14 +34,11 @@ export function UploadDrawer({ onClose, onDone }: { onClose: () => void; onDone:
         <div className="grid grid-cols-2 gap-3">
           <label className="flex flex-col gap-1"><span className="eyebrow">Claim ID</span><input className="field font-mono" value={claimId} onChange={e => setClaimId(e.target.value)} placeholder="CLM101" /></label>
           <label className="flex flex-col gap-1"><span className="eyebrow">Policy number</span><input className="field font-mono" value={policy} onChange={e => setPolicy(e.target.value)} placeholder="STH2402405" /></label>
-          <label className="flex flex-col gap-1"><span className="eyebrow">Claim type</span>
-            <select className="field" value={type} onChange={e => setType(e.target.value)}>
-              {(reg?.claim_types || ['hospitalisation']).map((t: string) => <option key={t} value={t}>{t.replace('_', ' ')}</option>)}
-            </select></label>
-          <label className="flex flex-col gap-1"><span className="eyebrow">Network hospital</span>
+          <label className="flex flex-col gap-1 col-span-2"><span className="eyebrow">Network hospital</span>
             <select className="field" value={network} onChange={e => setNetwork(e.target.value)}>
-              <option value="">Unknown</option><option value="true">Yes</option><option value="false">No</option>
-            </select></label>
+              <option value="">Look up from the hospital on the bill</option><option value="true">Yes, a Starr network hospital</option><option value="false">No, outside the network</option>
+            </select>
+            <span className="text-[11.5px] text-ink-3">Claim type (inpatient or day-care) is read from the documents.</span></label>
         </div>
         <label className="border border-dashed border-rule-strong rounded-lg p-6 text-center cursor-pointer hover:bg-paper-2 transition-colors"
           onDragOver={e => e.preventDefault()} onDrop={e => { e.preventDefault(); setFiles([...files, ...Array.from(e.dataTransfer.files)]) }}>

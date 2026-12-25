@@ -47,8 +47,10 @@ def impossible_dates(f: ClaimFacts, ctx: FraudContext) -> list[FraudSignal]:
         out.append(FraudSignal(flag="impossible_dates", detector="discharge_before_admission",
                                message=f"The discharge date ({dis}) is before the admission date ({adm}), which is not possible. Check both dates on the discharge summary.",
                                evidence=[s for s in (f.sources.get("discharge_date"), f.sources.get("admission_date")) if s]))
+    # a date after the claim arrived is impossible for a real claim. Test claims (eval hook, evaluation runs) are
+    # exempt: they carry dates in policy years that have not started yet (M7 cases are admitted from 1 Jan 2027)
     for name, d in (("admission", adm), ("discharge", dis)):
-        if d and d > ctx.received:
+        if d and d > ctx.received and not ctx.test_claim:
             out.append(FraudSignal(flag="impossible_dates", detector="future_date",
                                    message=f"The {name} date ({d}) is after the claim was received ({ctx.received}), which is not possible. Check the date on the document.",
                                    evidence=[s for s in [f.sources.get(f"{name}_date")] if s]))

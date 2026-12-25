@@ -1,0 +1,196 @@
+{
+ "description": "Change request M7: day-care, non-network and both, plus a 1 Jan 2027 cut-off control (7 cases)",
+ "cases": [
+  {
+   "claim_id": "M7-01",
+   "policy_number": "STH2401443",
+   "network": true,
+   "files": [
+    "m7/M7-01/discharge.pdf",
+    "m7/M7-01/bill.pdf"
+   ],
+   "expected": {
+    "decision": "approve",
+    "payable_amount": 59500,
+    "policy_clauses": [
+     "5.1"
+    ],
+    "claim_type": "daycare",
+    "fraud_flags": [],
+    "reason": "Family, day-care (discharge says Day Care), network. 60,500 billed - 1,000 non-payable (5.1) = 59,500. No room cap or proportionate deduction for day-care; no co-pay. 1.65% deducted -> approve.",
+    "fields": {
+     "patient_name": "Naveen Das",
+     "admission_date": "2027-03-04",
+     "discharge_date": "2027-03-04",
+     "diagnosis": "Carcinoma left breast",
+     "total_billed": 60500
+    }
+   }
+  },
+  {
+   "claim_id": "M7-02",
+   "policy_number": "STH2400962",
+   "network": false,
+   "files": [
+    "m7/M7-02/discharge.pdf",
+    "m7/M7-02/bill.pdf"
+   ],
+   "expected": {
+    "decision": "partial",
+    "payable_amount": 35000,
+    "policy_clauses": [
+     "5.1",
+     "6.1",
+     "6.2"
+    ],
+    "claim_type": "inpatient",
+    "fraud_flags": [],
+    "reason": "Senior, inpatient, non-network: the brief's example. 50,500 - 500 toiletries (5.1) = 50,000. Co-pay 20% (6.1) + 15% (6.2) = 35%, capped at 30% -> 15,000. Pays 35,000.",
+    "fields": {
+     "patient_name": "Geeta Saxena",
+     "admission_date": "2027-01-12",
+     "discharge_date": "2027-01-16",
+     "diagnosis": "Lower respiratory tract infection",
+     "total_billed": 50500
+    }
+   }
+  },
+  {
+   "claim_id": "M7-03",
+   "policy_number": "STH2401443",
+   "network": false,
+   "files": [
+    "m7/M7-03/discharge.pdf",
+    "m7/M7-03/bill.pdf"
+   ],
+   "expected": {
+    "decision": "partial",
+    "payable_amount": 34000,
+    "policy_clauses": [
+     "6.2"
+    ],
+    "claim_type": "inpatient",
+    "fraud_flags": [],
+    "reason": "Family, inpatient, non-network. 40,000 billed, room 5,000/day within 6,000. Non-network co-pay 15% (6.2) = 6,000. Pays 34,000.",
+    "fields": {
+     "patient_name": "Naveen Das",
+     "admission_date": "2027-02-08",
+     "discharge_date": "2027-02-11",
+     "diagnosis": "Acute pyelonephritis",
+     "total_billed": 40000
+    }
+   }
+  },
+  {
+   "claim_id": "M7-04",
+   "policy_number": "STH2400814",
+   "network": false,
+   "files": [
+    "m7/M7-04/discharge.pdf",
+    "m7/M7-04/bill.pdf"
+   ],
+   "expected": {
+    "decision": "partial",
+    "payable_amount": 19600,
+    "policy_clauses": [
+     "5.1",
+     "6.1",
+     "6.2"
+    ],
+    "claim_type": "daycare",
+    "fraud_flags": [],
+    "reason": "Senior, day-care AND non-network. 28,300 - 300 gloves (5.1) = 28,000; no room cap for day-care. Co-pay 20% + 15% capped at 30% = 8,400. Pays 19,600.",
+    "fields": {
+     "patient_name": "Lalitha Joshi",
+     "admission_date": "2027-01-19",
+     "discharge_date": "2027-01-19",
+     "diagnosis": "Chronic kidney disease stage 5",
+     "total_billed": 28300
+    }
+   }
+  },
+  {
+   "claim_id": "M7-05",
+   "policy_number": "STH2401702",
+   "network": false,
+   "files": [
+    "m7/M7-05/discharge.pdf",
+    "m7/M7-05/bill.pdf"
+   ],
+   "expected": {
+    "decision": "partial",
+    "payable_amount": 21000,
+    "policy_clauses": [
+     "4.3",
+     "5.1",
+     "6.1",
+     "6.2"
+    ],
+    "claim_type": "daycare",
+    "fraud_flags": [],
+    "reason": "Senior cataract, day-care AND non-network. 45,500 - 500 admission kit (5.1) = 45,000; cataract sub-limit 30,000 per eye (4.3); co-pay 20% + 15% capped at 30% = 9,000. Pays 21,000.",
+    "fields": {
+     "patient_name": "Naveen Joshi",
+     "admission_date": "2027-02-02",
+     "discharge_date": "2027-02-02",
+     "diagnosis": "Senile cataract right eye",
+     "total_billed": 45500
+    }
+   }
+  },
+  {
+   "claim_id": "M7-06",
+   "policy_number": "STH2400555",
+   "network": true,
+   "files": [
+    "m7/M7-06/discharge.pdf",
+    "m7/M7-06/bill.pdf"
+   ],
+   "expected": {
+    "decision": "partial",
+    "payable_amount": 31200,
+    "policy_clauses": [
+     "5.1",
+     "6.1"
+    ],
+    "claim_type": "daycare",
+    "fraud_flags": [],
+    "reason": "Senior, day-care by date only (admitted and discharged the same day, no day-care wording), network. 39,300 - 300 documentation (5.1) = 39,000; no room cap; co-pay 20% (6.1) = 7,800. Pays 31,200.",
+    "fields": {
+     "patient_name": "Arvind Chauhan",
+     "admission_date": "2027-02-10",
+     "discharge_date": "2027-02-10",
+     "diagnosis": "Chronic tonsillitis",
+     "total_billed": 39300
+    }
+   }
+  },
+  {
+   "claim_id": "M7-07",
+   "policy_number": "STH2400555",
+   "network": false,
+   "files": [
+    "m7/M7-07/discharge.pdf",
+    "m7/M7-07/bill.pdf"
+   ],
+   "expected": {
+    "decision": "partial",
+    "payable_amount": 40000,
+    "policy_clauses": [
+     "5.1",
+     "6.1"
+    ],
+    "claim_type": "inpatient",
+    "fraud_flags": [],
+    "reason": "Cut-off control: admitted 30 Dec 2026, so today's rules apply although discharged in 2027 and non-network. 50,500 - 500 (5.1) = 50,000; co-pay 20% (6.1) only = 10,000. Pays 40,000.",
+    "fields": {
+     "patient_name": "Arvind Chauhan",
+     "admission_date": "2026-12-30",
+     "discharge_date": "2027-01-03",
+     "diagnosis": "Community acquired pneumonia",
+     "total_billed": 50500
+    }
+   }
+  }
+ ]
+}

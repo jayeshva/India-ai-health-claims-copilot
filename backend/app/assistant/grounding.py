@@ -42,7 +42,7 @@ def claim_record(s, c: Claim, question: str | None = None) -> tuple[str, dict, d
     all_clauses = dict((pack.clauses if pack and pack.clauses else {}) or {})
     for no in clause_nos:
         if no and no not in all_clauses:
-            all_clauses[no] = packs.clause_text(plan, no) or ""
+            all_clauses[no] = packs.clause_text(plan, no, pack) or ""
     if question and plan:      # beyond the claim's own clauses: what the policy says about the question
         try:
             for h in vectors.search(plan, question, 4, as_of=_admitted(c)):

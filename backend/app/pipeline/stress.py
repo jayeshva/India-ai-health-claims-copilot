@@ -106,6 +106,15 @@ def stress_test(facts: ClaimFacts, base, pack_version: str | None = None, flags=
               f"a policy waiting period or rule date falls differently.", m,
               "Check the admission date printed on the discharge summary.")
 
+    # 4. Network status unknown (M7): what the non-network co-pay would change if the hospital is outside the network.
+    if facts.network is None:
+        def m(f2):
+            f2.network = False
+        trial("network:false", "Set whether the hospital is in Starr's network",
+              f"It is not known whether {facts.hospital or 'the hospital'} is in Starr's network, so no non-network "
+              f"co-pay was applied. It may be outside the network.", m,
+              "Check the hospital against Starr's network list, then set it on the claim page.")
+
     alts.sort(key=lambda a: -abs(a["delta"]))
     stable = not alts
     top = alts[0] if alts else None

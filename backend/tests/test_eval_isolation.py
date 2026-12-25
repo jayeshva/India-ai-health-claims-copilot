@@ -66,3 +66,20 @@ def test_old_eval_claims_are_moved_out_of_live_tables():
     with engine.connect() as conn:          # nothing left behind in the live tables
         assert conn.execute(text("SELECT count(*) FROM files WHERE claim_pk = :p"), {"p": old}).scalar() == 0
     assert move_eval_claims() == 0
+
+
+def test_costs_name_deleted_claims_apart_from_unlinked_calls():
+    with TestClient(app) as c:
+        assert login_admin(c).status_code == 200
+        with session() as s:            # usage rows outlive their claim; a compile call never had one
+            s.add(AICall(claim_pk="d3l3t3dd3l3t3d00", claim_id="CLM777", provider="p", model="m", profile="default",
+                         prompt_version="v1", task="read_page", status="ok", cost_inr=0.25))
+            s.add(AICall(claim_pk=None, provider="p", model="m", profile="default", prompt_version="v1",
+                         task="compile", status="ok", cost_inr=0.1))
+        d = c.get("/api/costs?view=deleted&limit=500").json()
+        gone = [x for x in d["claims"] if x["key"] == "d3l3t3dd3l3t3d00"]
+        assert gone and gone[0]["claim_id"] == "CLM777" and gone[0]["source"] == "deleted" and gone[0]["claim_pk"] is None
+        assert d["claims_counts"]["deleted"] >= 1 and d["claims_counts"]["unlinked"] >= 1
+        assert all(x["source"] == "none" for x in c.get("/api/costs?view=unlinked").json()["claims"])
+        assert any(x["source"] == "deleted" for x in d["by_source"])
+        assert c.get("/api/costs?source=deleted").json()["totals"]["calls"] >= 1

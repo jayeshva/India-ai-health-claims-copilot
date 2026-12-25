@@ -16,7 +16,15 @@ from ..models import AICall, Claim
 from ..services.paging import window
 
 router = APIRouter(prefix="/api/costs", tags=["costs"])
-SOURCES = {"upload": "Uploaded", "dataset": "Development pack", "eval_hook": "Eval hook", "eval_run": "Evaluation run"}
+SOURCES = {"upload": "Uploaded", "dataset": "Development pack", "eval_hook": "Eval hook", "eval_run": "Evaluation run",
+           "deleted": "Deleted claim", "none": "Not linked to a claim"}
+
+
+def _source(r, claims) -> str:
+    """The claim's origin; 'deleted' when the call names a claim that no longer exists (usage rows are kept
+    on delete), 'none' when the call was never tied to a claim (policy compiles, embeddings)."""
+    cl = claims.get(r.claim_pk)
+    return cl.source if cl else ("deleted" if r.claim_pk else "none")
 
 
 def _iso(d):
@@ -39,7 +47,7 @@ def _calls(since, until, source):
         rows, claims = rows + er, {**claims, **ec}
     if source:
         wanted = set(source.split(","))
-        rows = [r for r in rows if (claims.get(r.claim_pk).source if claims.get(r.claim_pk) else "none") in wanted]
+        rows = [r for r in rows if _source(r, claims) in wanted]
     return rows, claims
 
 
@@ -47,7 +55,8 @@ def _summary(rows, claims):
     tot = {"cost_inr": 0.0, "calls": 0, "failed": 0, "input_tokens": 0, "output_tokens": 0, "latency_ms": 0}
     by_model, by_task, by_day, by_source = defaultdict(lambda: defaultdict(float)), defaultdict(lambda: defaultdict(float)), defaultdict(float), defaultdict(float)
     per = defaultdict(lambda: {"cost_inr": 0.0, "calls": 0, "failed": 0, "input_tokens": 0, "output_tokens": 0, "latency_ms": 0,
-                               "by_task": defaultdict(float), "by_step": defaultdict(float), "models": set(), "first": None, "last": None})
+                               "by_task": defaultdict(float), "by_step": defaultdict(float), "models": set(), "first": None, "last": None,
+                               "claim_id": None})
     for r in rows:
         c = r.cost_inr or 0
         bad = r.status != "ok"
@@ -59,9 +68,9 @@ def _summary(rows, claims):
         t["cost_inr"] += c; t["calls"] += 1
         d = r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=timezone.utc)
         by_day[d.date().isoformat()] += c
-        cl = claims.get(r.claim_pk)
-        by_source[cl.source if cl else "none"] += c
+        by_source[_source(r, claims)] += c
         p = per[r.claim_pk or "_none"]
+        p["claim_id"] = p["claim_id"] or r.claim_id
         p["cost_inr"] += c; p["calls"] += 1; p["failed"] += bad; p["input_tokens"] += r.input_tokens or 0
         p["output_tokens"] += r.output_tokens or 0; p["latency_ms"] += r.latency_ms or 0
         p["by_task"][r.task] += c; p["by_step"][r.step or "other"] += c; p["models"].add(f"{r.provider}/{r.model}")
@@ -71,8 +80,9 @@ def _summary(rows, claims):
     for pk, p in per.items():
         cl = claims.get(pk)
         claim_rows.append({
-            "claim_pk": cl.id if cl else None, "claim_id": cl.claim_id if cl else None, "patient": cl.patient_name if cl else None,
-            "source": cl.source if cl else "none", "status": cl.status if cl else None, "received_at": _iso(cl.received_at) if cl else None,
+            "key": pk, "claim_pk": cl.id if cl else None, "claim_id": cl.claim_id if cl else p["claim_id"],
+            "patient": cl.patient_name if cl else None,
+            "source": cl.source if cl else ("none" if pk == "_none" else "deleted"), "status": cl.status if cl else None, "received_at": _iso(cl.received_at) if cl else None,
             "pages": None, "cost_inr": round(p["cost_inr"], 4), "calls": p["calls"], "failed": p["failed"],
             "input_tokens": p["input_tokens"], "output_tokens": p["output_tokens"],
             "avg_latency_ms": int(p["latency_ms"] / p["calls"]) if p["calls"] else 0,
@@ -90,12 +100,12 @@ def _summary(rows, claims):
                             for k, v in by_model.items()], key=lambda x: -x["cost_inr"]),
         "by_task": sorted([{"task": k, "cost_inr": round(v["cost_inr"], 4), "calls": int(v["calls"])} for k, v in by_task.items()], key=lambda x: -x["cost_inr"]),
         "by_day": [{"day": k, "cost_inr": round(v, 4)} for k, v in sorted(by_day.items())],
-        "by_source": [{"source": k, "label": SOURCES.get(k, "Not linked to a claim"), "cost_inr": round(v, 4)} for k, v in sorted(by_source.items(), key=lambda kv: -kv[1])],
+        "by_source": [{"source": k, "label": SOURCES.get(k, k), "cost_inr": round(v, 4)} for k, v in sorted(by_source.items(), key=lambda kv: -kv[1])],
         "claims": claim_rows,
     }
 
 
-VIEWS = ("all", "top", "failed", "above_avg", "unlinked")
+VIEWS = ("all", "top", "failed", "above_avg", "deleted", "unlinked")
 SORTS = ("cost_inr", "calls", "failed", "input_tokens", "received_at")
 
 
@@ -106,8 +116,8 @@ def _filter_claims(rows: list[dict], *, view: str, q: str | None, sort: str, des
         rows = [x for x in rows if x["failed"]]
     elif view == "above_avg":
         rows = [x for x in linked if x["cost_inr"] > avg]
-    elif view == "unlinked":
-        rows = [x for x in rows if not x["claim_pk"]]
+    elif view in ("deleted", "unlinked"):
+        rows = [x for x in rows if x["source"] == ("deleted" if view == "deleted" else "none")]
     elif view == "top":
         rows = sorted(linked, key=lambda x: -x["cost_inr"])[:10]
     if q:
@@ -121,7 +131,8 @@ def _counts(rows: list[dict]) -> dict:
     linked = [x for x in rows if x["claim_pk"]]
     avg = sum(x["cost_inr"] for x in linked) / len(linked) if linked else 0
     return {"all": len(rows), "top": min(10, len(linked)), "failed": sum(1 for x in rows if x["failed"]),
-            "above_avg": sum(1 for x in linked if x["cost_inr"] > avg), "unlinked": len(rows) - len(linked)}
+            "above_avg": sum(1 for x in linked if x["cost_inr"] > avg), "deleted": sum(1 for x in rows if x["source"] == "deleted"),
+            "unlinked": sum(1 for x in rows if x["source"] == "none")}
 
 
 @router.get("")
@@ -151,7 +162,7 @@ def costs_csv(since: str | None = None, until: str | None = None, source: str | 
                 "input_tokens", "output_tokens", "read_pages_inr", "label_items_inr", "other_inr", "models"])
     for x in data:
         bt = x["by_task"]
-        w.writerow([x["claim_id"] or "(not linked)", x["patient"] or "", SOURCES.get(x["source"], x["source"]), x["status"] or "", x["received_at"] or "",
+        w.writerow([x["claim_id"] or ("(deleted claim)" if x["source"] == "deleted" else "(not linked)"), x["patient"] or "", SOURCES.get(x["source"], x["source"]), x["status"] or "", x["received_at"] or "",
                     f'{x["cost_inr"]:.4f}', x["calls"], x["failed"], x["input_tokens"], x["output_tokens"],
                     f'{bt.get("read_page", 0):.4f}', f'{bt.get("label_item", 0):.4f}',
                     f'{sum(v for k, v in bt.items() if k not in ("read_page", "label_item")):.4f}', "; ".join(x["models"])])

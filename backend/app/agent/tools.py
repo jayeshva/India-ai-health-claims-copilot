@@ -27,22 +27,27 @@ class Ctx:
     received_at: datetime
     plan: str | None = None
     file_shas: list[str] = field(default_factory=list)
+    admitted: date | None = None      # admission date as read: picks the policy wording in force (M7: 2027 wording)
 
 
 def load_ctx(claim_pk: str) -> Ctx:
     with session() as s:
         c = s.get(Claim, claim_pk)
         shas = list(s.execute(select(File.sha256).where(File.claim_pk == claim_pk)).scalars())
-        return Ctx(claim_pk, c.claim_id, c.policy_number, c.received_at, (c.policy or {}).get("plan"), shas)
+        adm = (c.facts or {}).get("admission_date")
+        return Ctx(claim_pk, c.claim_id, c.policy_number, c.received_at, (c.policy or {}).get("plan"), shas,
+                   date.fromisoformat(adm) if adm else None)
 
 
 # ---- policy wording ----------------------------------------------
-def clauses(plan: str | None) -> dict[str, str]:
-    """The plan's policy wording, clause number → text: the compiled live pack's text over the shipped wording."""
+def clauses(plan: str | None, as_of: date | None = None) -> dict[str, str]:
+    """The plan's policy wording, clause number → text: each live version's text over the shipped wording, up to the
+    version in force on as_of (the admission date), so a 2026 claim never reads the 2027 wording."""
     if not plan:
         return {}
     out = dict(packs.load_policy(plan).get("clauses") or {})
-    for p in sorted((p for p in packs.load_all() if p.plan == plan and p.status == "active" and p.clauses),
+    for p in sorted((p for p in packs.load_all() if p.plan == plan and p.status == "active" and p.clauses
+                     and (as_of is None or p.effective_from <= as_of)),
                     key=lambda p: p.effective_from):
         out.update({str(k): v for k, v in p.clauses.items()})
     return {str(k): str(v) for k, v in out.items()}
@@ -76,7 +81,7 @@ def t_get_clause(ctx: Ctx, args: dict) -> dict:
     if not ctx.plan:
         return {"error": "call get_policy first"}
     no = str(args.get("clause", "")).lstrip("§ ")
-    text = clauses(ctx.plan).get(no)
+    text = clauses(ctx.plan, ctx.admitted).get(no)
     return {"clause": no, "text": text} if text else {"error": f"no clause {no} in the {ctx.plan} wording"}
 
 

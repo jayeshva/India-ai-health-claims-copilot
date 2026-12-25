@@ -168,7 +168,10 @@ def sub_limit(ctx: RuleContext) -> None:
         ctx.ledger.record(ctx.rule_id, ctx.clause, False, f"Admissible ₹{adm:,.2f} within ₹{cap:,.0f} sub-limit")
 
 
-def _when_ok(ctx: RuleContext, when: dict | None) -> tuple[bool, str]:
+TYPE_WORDS = {"daycare": "day-care", "inpatient": "inpatient"}
+
+
+def when_ok(ctx: RuleContext, when: dict | None) -> tuple[bool, str]:
     if not when:
         return True, "applies to every claim"
     f = ctx.facts
@@ -187,13 +190,15 @@ def _when_ok(ctx: RuleContext, when: dict | None) -> tuple[bool, str]:
             return False, f"age {age} not below {when['age_lt']}"
         reasons.append(f"age {age} < {when['age_lt']}")
     if "network" in when:
-        if f.network is None or bool(f.network) != bool(when["network"]):
-            return False, f"network={f.network}"
+        if f.network is None:
+            return False, "network status of the hospital unknown"
+        if bool(f.network) != bool(when["network"]):
+            return False, "network hospital" if f.network else "non-network hospital"
         reasons.append("network hospital" if when["network"] else "non-network hospital")
     if "claim_type" in when:
         if f.claim_type not in (when["claim_type"] if isinstance(when["claim_type"], list) else [when["claim_type"]]):
-            return False, f"claim type {f.claim_type}"
-        reasons.append(f"claim type {f.claim_type}")
+            return False, f"{TYPE_WORDS.get(f.claim_type, f.claim_type)} claim"
+        reasons.append(f"{TYPE_WORDS.get(f.claim_type, f.claim_type)} claim")
     if "condition" in when:
         if not _has_condition(f, when["condition"]):
             return False, f"not {when['condition']}"
@@ -219,7 +224,17 @@ def _when_ok(ctx: RuleContext, when: dict | None) -> tuple[bool, str]:
 
 @rule("co_pay")
 def co_pay(ctx: RuleContext) -> None:
-    ok, why = _when_ok(ctx, ctx.cfg.get("when"))
+    """One co-pay (percent, optional when), or several that add up (parts) with a ceiling on the total:
+        - use: co_pay
+          max_total_percent: 30
+          parts:
+            - { id: age_co_pay, percent: 20, clause: "6.1" }
+            - { id: non_network_co_pay, percent: 15, when: { network: false }, clause: "6.2" }
+    Every part is a % of the same amount (what is admissible after all other deductions), so 20% + 15% is 35% of
+    it, cut to 30%. The part that would go over the ceiling is the one reduced; each part cites its own clause."""
+    if "parts" in ctx.cfg:
+        return _co_pay_parts(ctx)
+    ok, why = when_ok(ctx, ctx.cfg.get("when"))
     pct = D(ctx.cfg["percent"])
     if not ok:
         ctx.ledger.record(ctx.rule_id, ctx.clause, False, f"Co-pay {pct}% not applied: {why}")
@@ -228,6 +243,30 @@ def co_pay(ctx: RuleContext) -> None:
     amount = adm * pct / 100
     cut = ctx.ledger.deduct_claim(amount, rule=ctx.rule_id, clause=ctx.clause, reason=f"Co-pay {pct}% ({why})")
     ctx.ledger.record(ctx.rule_id, ctx.clause, cut > 0, f"Co-pay {pct}% of ₹{adm:,.2f} ({why})", cut)
+
+
+def _co_pay_parts(ctx: RuleContext) -> None:
+    cfg = ctx.cfg
+    ceiling = D(cfg["max_total_percent"]) if cfg.get("max_total_percent") is not None else None
+    adm = ctx.ledger.admissible()           # one base for every part, taken before any of them is deducted
+    used = ZERO
+    for part in cfg["parts"]:
+        pid, clause = part.get("id") or ctx.rule_id, part.get("clause") or ctx.clause
+        pct = D(part["percent"])
+        name = part.get("label") or pid.replace("_", " ")
+        ok, why = when_ok(ctx, part.get("when"))
+        if not ok:
+            ctx.ledger.record(pid, clause, False, f"{name.capitalize()} {pct}% not applied: {why}")
+            continue
+        take = pct if ceiling is None else max(min(pct, ceiling - used), ZERO)
+        used += take
+        capped = f"; limited to {take}% so the total co-pay stays at {ceiling}%" if take < pct else ""
+        if take <= 0:
+            ctx.ledger.record(pid, clause, False, f"{name.capitalize()} {pct}% not applied: total co-pay already at {ceiling}%")
+            continue
+        cut = ctx.ledger.deduct_claim(adm * take / 100, rule=pid, clause=clause,
+                                      reason=f"{name.capitalize()} {pct}% ({why}){capped}")
+        ctx.ledger.record(pid, clause, cut > 0, f"{name.capitalize()} {pct}% of ₹{adm:,.2f} ({why}){capped}", cut)
 
 
 @rule("sum_insured_limit")
@@ -245,7 +284,7 @@ def sum_insured_limit(ctx: RuleContext) -> None:
 def percent_cap(ctx: RuleContext) -> None:
     """Generic: pay at most N% of admissible (or a flat amount) when a condition holds.
     Lets a change request add a new limit without code."""
-    ok, why = _when_ok(ctx, ctx.cfg.get("when"))
+    ok, why = when_ok(ctx, ctx.cfg.get("when"))
     if not ok:
         ctx.ledger.record(ctx.rule_id, ctx.clause, False, f"Not applied: {why}")
         return
@@ -262,7 +301,7 @@ def percent_cap(ctx: RuleContext) -> None:
 @rule("exclude_category")
 def exclude_category(ctx: RuleContext) -> None:
     """Generic: make listed categories non-payable when a condition holds."""
-    ok, why = _when_ok(ctx, ctx.cfg.get("when"))
+    ok, why = when_ok(ctx, ctx.cfg.get("when"))
     if not ok:
         ctx.ledger.record(ctx.rule_id, ctx.clause, False, f"Not applied: {why}")
         return
@@ -323,7 +362,7 @@ def benefit_limit(ctx: RuleContext) -> None:
     condition or length of stay."""
     cfg = ctx.cfg
     name = cfg.get("reason") or ctx.rule_id.replace("_", " ")
-    ok, why = _when_ok(ctx, cfg.get("when"))
+    ok, why = when_ok(ctx, cfg.get("when"))
     if not ok:
         ctx.ledger.record(ctx.rule_id, ctx.clause, False, f"{name}: not applied ({why})")
         return
@@ -353,7 +392,7 @@ def officer_check(ctx: RuleContext) -> None:
     """A clause the engine cannot price: when it may apply, the claim goes to the officer with the question to
     answer instead of being priced as if the clause did not exist. Changes no amount."""
     cfg = ctx.cfg
-    ok, why = _when_ok(ctx, cfg.get("when"))
+    ok, why = when_ok(ctx, cfg.get("when"))
     lines = select_lines(ctx, cfg.get("lines"))
     if not ok or (lines is not None and not lines):
         ctx.ledger.record(ctx.rule_id, ctx.clause, False, f"Check not needed: {why if not ok else 'no matching charges'}")

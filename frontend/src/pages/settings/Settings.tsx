@@ -6,6 +6,7 @@ import WorkersCard from '../../components/settings/WorkersCard'
 import StarrCard from '../../components/settings/StarrCard'
 import UsersAdmin from '../../components/settings/UsersAdmin'
 import AgentCard from '../../components/settings/AgentCard'
+import NetworkHospitalsCard from '../../components/settings/NetworkHospitalsCard'
 import { Connections } from './Connections'
 import { Profiles } from './Profiles'
 import { Usage } from './Usage'
@@ -13,7 +14,7 @@ import { Usage } from './Usage'
 export default function Settings() {
   const { tab = 'starr' } = useParams()
   const { data: conns, reload: reloadConns } = useApi<any>('/api/ai/connections')
-  const tabs = [['starr', 'Starr core integration'], ['connections', 'AI connections'], ['profiles', 'Profiles & routing'], ['agent', 'AI agent'], ['usage', 'Usage'], ['storage', 'Storage'], ['jobs', 'Jobs'], ['users', 'Users']]
+  const tabs = [['starr', 'Starr core integration'], ['network', 'Network hospitals'], ['connections', 'AI connections'], ['profiles', 'Profiles & routing'], ['agent', 'AI agent'], ['usage', 'Usage'], ['storage', 'Storage'], ['jobs', 'Jobs'], ['users', 'Users']]
 
   return (
     <div className="px-5 lg:px-8 py-6 lg:py-8 max-w-[1560px] mx-auto">
@@ -34,6 +35,7 @@ export default function Settings() {
         {tab === 'starr' && <StarrCard />}
         {tab === 'jobs' && <WorkersCard />}
         {tab === 'agent' && <AgentCard />}
+        {tab === 'network' && <NetworkHospitalsCard />}
       </div>
     </div>
   )
