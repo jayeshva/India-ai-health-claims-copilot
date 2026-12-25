@@ -1,0 +1,96 @@
+# The whole application on one machine, with one command:
+#
+#   docker compose up --build          (or: make up)      → http://localhost:8080
+#
+# Postgres, a one-off database setup, the API, workers for claims and for evaluations, and the web app. Postgres is
+# also the job queue (no Redis): workers take jobs from the jobs table and do the periodic work themselves. The backend image is the one deployed to Google Cloud (deploy/gcp/); there the web app is served as
+# static files from a bucket behind the load balancer instead of this nginx container.
+#
+#   make infra     only Postgres (localhost:5433), to run the API and worker from source
+#
+# Data is shared with the from-source setup: the same database, ./storage (files and the credentials key) and
+# ./backend/config (rule versions), so you can switch between the two freely.
+x-backend: &backend
+  build: { context: ., dockerfile: backend/Dockerfile }
+  image: claimproof-backend:local
+  user: "${APP_UID:-10001}"                 # on Linux, APP_UID=$(id -u) so files in ./storage stay yours
+  env_file:
+    - path: .env
+      required: false                         # works without a .env: models are then set up in Settings
+  environment: &backend-env
+    DATABASE_URL: "postgresql+psycopg://claimproof:${POSTGRES_PASSWORD:-claimproof}@postgres:5432/claimproof"
+    QUEUE_BACKEND: db                         # Postgres is the queue
+    APP_ENV: "${APP_ENV:-local}"             # production turns local disk storage off (use a bucket)
+    MIGRATE_ON_START: "false"                 # the migrate service below does it once
+    STORAGE_DIR: /data/files
+    DATASET_DIR: /data/pack
+    REPORTS_DIR: /app/evals/reports
+    PUBLIC_BASE_URL: "${PUBLIC_BASE_URL:-http://localhost:8080}"
+    ENABLE_EVAL_API: "${ENABLE_EVAL_API:-true}"
+    COOKIE_SECURE: "${COOKIE_SECURE:-false}"
+    # Vertex AI and Cloud Storage from your machine use your gcloud login, mounted read-only below
+    # (once on the host: gcloud auth application-default login). Set GCLOUD_CONFIG_DIR to a folder holding only
+    # application_default_credentials.json to share less. On GCP the service account is used. See docs/ACCESS.md.
+    HOME: /home/app
+  volumes:
+    - ./storage:/data                         # files, page images, credentials.key
+    - ./data/pack:/data/pack:ro               # the development claim pack
+    - ./backend/config:/app/backend/config    # rule versions, AI profiles, policy wording
+    - ./evals/reports:/app/evals/reports
+    - ${GCLOUD_CONFIG_DIR:-${HOME}/.config/gcloud}:/home/app/.config/gcloud:ro
+  # an Ollama (or other model server) on this machine is http://host.docker.internal:11434/v1 from inside the
+  # containers; this line makes that name work on Linux too (Docker Desktop has it already)
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  restart: unless-stopped
+
+x-after-migrate: &after-migrate
+  depends_on:
+    migrate: { condition: service_completed_successfully }
+
+services:
+  postgres:
+    # postgres:16-alpine + pgvector (the policy vector store): backend/docker/postgres/Dockerfile
+    build: { context: ./backend/docker/postgres }
+    image: claimproof-postgres:local
+    environment: { POSTGRES_DB: claimproof, POSTGRES_USER: claimproof, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-claimproof}" }
+    volumes: [pgdata:/var/lib/postgresql/data]
+    ports: ["${POSTGRES_PORT:-5433}:5432"]
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U claimproof"], interval: 5s, retries: 20 }
+    restart: unless-stopped
+
+  # creates / upgrades the tables and the first administrator, then exits (a Cloud Run job on GCP)
+  migrate:
+    <<: *backend
+    command: ["migrate"]
+    restart: "no"
+    depends_on: { postgres: { condition: service_healthy } }
+
+  api:
+    <<: [*backend, *after-migrate]
+    command: ["api"]
+    ports: ["${API_PORT:-8000}:8000"]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3)"]
+      interval: 10s
+      retries: 12
+
+  # Workers, each for its own queues. Scale one on its own:  docker compose up -d --scale worker-claims=3
+  worker-claims:
+    <<: [*backend, *after-migrate]
+    command: ["worker"]
+    environment: { <<: *backend-env, WORKER_QUEUES: "claims,policies,starr", WORKER_NAME: claims, DB_POOL_SIZE: "5", DB_MAX_OVERFLOW: "10" }
+
+  worker-evals:
+    <<: [*backend, *after-migrate]
+    command: ["worker"]
+    environment: { <<: *backend-env, WORKER_QUEUES: evals, WORKER_NAME: evals, DB_POOL_SIZE: "5", DB_MAX_OVERFLOW: "10" }
+
+  web:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    image: claimproof-web:local
+    environment: { API_UPSTREAM: "http://api:8000" }    # on GCP the load balancer routes /api instead
+    depends_on: { api: { condition: service_healthy } }
+    ports: ["${WEB_PORT:-8080}:80"]
+    restart: unless-stopped
+
+volumes: { pgdata: {} }

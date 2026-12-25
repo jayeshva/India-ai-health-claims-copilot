@@ -1,0 +1,25 @@
+# Builds one release, run by deploy/gcp/deploy.sh:
+#   - the backend image (the same Dockerfile docker compose uses) → Artifact Registry
+#   - the web app (static files from `vite build`) → gs://<releases>/web/<tag>/, published by deploy.sh
+steps:
+  - id: backend
+    name: gcr.io/cloud-builders/docker
+    args: ["build", "-f", "backend/Dockerfile", "-t", "${_REPO}/backend:${_TAG}", "."]
+    waitFor: ["-"]
+  - id: web-build
+    name: node:22-alpine
+    dir: frontend
+    entrypoint: sh
+    args: ["-c", "npm ci && npx vite build"]
+    waitFor: ["-"]
+  - id: web-store
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: gcloud
+    args: ["storage", "rsync", "-r", "frontend/dist", "gs://${_RELEASES}/web/${_TAG}"]
+    waitFor: ["web-build"]
+images:
+  - "${_REPO}/backend:${_TAG}"
+options:
+  machineType: E2_HIGHCPU_8
+  logging: CLOUD_LOGGING_ONLY
+timeout: 1800s

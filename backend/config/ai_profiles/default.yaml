@@ -1,0 +1,39 @@
+# Production profile: everything stays in India.
+profile: default
+version: 3
+description: "Vertex AI Gemini in asia-south1, Bedrock India as fallback"
+allowed_regions: [india]
+retries: 2
+
+providers:
+  vertex_gemini:
+    adapter: gemini
+    vertex: true
+    project: ${GOOGLE_CLOUD_PROJECT}
+    location: ${GOOGLE_CLOUD_LOCATION:-asia-south1}
+    model: ${GEMINI_MODEL:-gemini-3.5-flash}
+    thinking_level: low          # Gemini 3.x; for 2.5 models use thinking_budget: 0
+    region: india
+    inr_per_1m_input: 26        # ~$0.30 at ₹88/$
+    inr_per_1m_output: 220      # ~$2.50
+  bedrock_india:
+    adapter: bedrock
+    aws_region: ap-south-1
+    model: ${BEDROCK_MODEL_ID:-in.anthropic.claude-sonnet-4-5-20250929-v1:0}
+    region: india
+    inr_per_1m_input: 264
+    inr_per_1m_output: 1320
+
+tasks:
+  read_page:    { provider: vertex_gemini, fallback: [bedrock_india] }
+  label_item:   { provider: vertex_gemini, fallback: [bedrock_india] }
+  officer_chat: { provider: vertex_gemini, fallback: [bedrock_india] }
+  agent_review: { provider: vertex_gemini, fallback: [bedrock_india] }   # optional AI agent review (second opinion)
+
+# The policy vector store (pgvector): which model turns policy text into vectors. Change the model or dims and
+# re-index (Rules → Policy library → Vector index). Vertex AI in asia-south1: stays in India.
+embeddings:
+  provider: vertex_gemini
+  model: ${EMBED_MODEL:-text-multilingual-embedding-002}
+  dims: 768
+  inr_per_1m: 2

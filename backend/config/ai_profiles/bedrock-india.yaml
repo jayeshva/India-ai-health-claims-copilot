@@ -1,0 +1,27 @@
+profile: bedrock-india
+version: 1
+description: "AWS Bedrock with India cross-region inference (Mumbai + Hyderabad only)"
+allowed_regions: [india, local]
+retries: 2
+
+providers:
+  bedrock_india:
+    adapter: bedrock
+    aws_region: ap-south-1
+    model: ${BEDROCK_MODEL_ID:-in.anthropic.claude-sonnet-4-5-20250929-v1:0}
+    region: india
+    inr_per_1m_input: 264
+    inr_per_1m_output: 1320
+
+tasks:
+  read_page:    { provider: bedrock_india }
+  label_item:   { provider: bedrock_india }
+  officer_chat: { provider: bedrock_india }
+  agent_review: { provider: bedrock_india }   # optional AI agent review (second opinion)
+
+# The policy vector store (pgvector): Amazon Titan Text Embeddings v2 in ap-south-1.
+embeddings:
+  provider: bedrock_india
+  model: ${BEDROCK_EMBED_MODEL:-amazon.titan-embed-text-v2:0}
+  dims: 1024
+  inr_per_1m: 2

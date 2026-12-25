@@ -1,0 +1,13 @@
+# Images get only the starting configuration, never this machine's data or secrets.
+.env
+.env.*
+!.env.example
+**/.venv
+**/node_modules
+**/__pycache__
+storage/
+frontend/dist
+.git
+# rule versions compiled on this machine (the app writes them at runtime; a deployed server gets its own from the bucket)
+backend/config/claim_packs/*/*/*
+!backend/config/claim_packs/*/*/1.0.0.yaml

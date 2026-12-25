@@ -1,0 +1,40 @@
+# Sarvam (India-hosted) for language tasks: Hindi and Indic text, officer chat, item labels.
+# Page reading stays on a vision model in India.
+profile: sarvam
+version: 2
+description: "Sarvam for language tasks and Hindi, Vertex Gemini (India) for page images"
+allowed_regions: [india, local]
+retries: 2
+
+providers:
+  sarvam:
+    adapter: sarvam
+    url: ${SARVAM_BASE_URL:-https://api.sarvam.ai/v1}
+    api_key_env: SARVAM_API_KEY
+    model: ${SARVAM_MODEL:-sarvam-m}
+    capabilities: [text, json, hindi]
+    json_mode: false
+    region: india
+  vertex_gemini:
+    adapter: gemini
+    vertex: true
+    project: ${GOOGLE_CLOUD_PROJECT}
+    location: ${GOOGLE_CLOUD_LOCATION:-asia-south1}
+    model: ${GEMINI_MODEL:-gemini-3.5-flash}
+    thinking_level: low          # Gemini 3.x; for 2.5 models use thinking_budget: 0
+    region: india
+    inr_per_1m_input: 26
+    inr_per_1m_output: 220
+
+tasks:
+  read_page:    { provider: vertex_gemini }
+  label_item:   { provider: sarvam, fallback: [vertex_gemini] }
+  officer_chat: { provider: sarvam, fallback: [vertex_gemini] }
+  agent_review: { provider: sarvam, fallback: [vertex_gemini] }   # optional AI agent review (second opinion)
+
+# Sarvam has no embedding API: the policy vector store uses Vertex AI in asia-south1.
+embeddings:
+  provider: vertex_gemini
+  model: ${EMBED_MODEL:-text-multilingual-embedding-002}
+  dims: 768
+  inr_per_1m: 2

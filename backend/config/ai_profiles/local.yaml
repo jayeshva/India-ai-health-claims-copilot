@@ -1,0 +1,27 @@
+# Fully on-prem: no document leaves the machine.
+profile: local
+version: 1
+description: "Self-hosted vision model through Ollama (or any OpenAI-compatible local server)"
+allowed_regions: [local]
+retries: 1
+
+providers:
+  local_vl:
+    adapter: ollama
+    url: ${OLLAMA_URL:-http://localhost:11434/v1}
+    model: ${OLLAMA_MODEL:-qwen2.5vl:7b}
+    json_mode: false
+    timeout_s: 300
+    region: local
+
+tasks:
+  read_page:    { provider: local_vl }
+  label_item:   { provider: local_vl }
+  officer_chat: { provider: local_vl }
+  agent_review: { provider: local_vl }   # optional AI agent review (second opinion)
+
+# The policy vector store (pgvector), fully on-prem: `ollama pull nomic-embed-text` (768 dimensions).
+embeddings:
+  provider: local_vl
+  model: ${OLLAMA_EMBED_MODEL:-nomic-embed-text}
+  dims: 768

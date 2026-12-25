@@ -1,0 +1,29 @@
+# Any /v1/chat/completions server: OpenAI, Azure OpenAI, vLLM, LM Studio, Together, a private gateway.
+profile: openai-compatible
+version: 1
+description: "Any OpenAI-compatible endpoint: OpenAI, Azure, vLLM, LM Studio or a private gateway"
+allowed_regions: [india, local, global]
+retries: 2
+
+providers:
+  oai:
+    adapter: openai_compatible
+    url: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+    api_key_env: OPENAI_API_KEY
+    model: ${OPENAI_MODEL:-gpt-4.1-mini}
+    region: ${OPENAI_REGION:-global}
+    inr_per_1m_input: 35
+    inr_per_1m_output: 140
+
+tasks:
+  read_page:    { provider: oai }
+  label_item:   { provider: oai }
+  officer_chat: { provider: oai }
+  agent_review: { provider: oai }   # optional AI agent review (second opinion)
+
+# The policy vector store (pgvector): any /v1/embeddings endpoint.
+embeddings:
+  provider: oai
+  model: ${OPENAI_EMBED_MODEL:-text-embedding-3-small}
+  dims: 768
+  inr_per_1m: 2

@@ -1,0 +1,29 @@
+# secrets and local data: never committed
+.env
+deploy/gcp/config.env
+storage/
+data/
+gcp-sa*.json
+
+# generated
+__pycache__/
+.venv/
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+node_modules/
+frontend/dist/
+celerybeat-schedule*
+
+# evaluation output, written at run time (not kept in the repository).
+# Anchored to the repo root: backend/app/evals/ is application code and stays tracked.
+/evals/*
+# ...except the Markdown summaries of evaluation runs, kept so the results are visible in the repository
+!/evals/reports/
+/evals/reports/*
+!/evals/reports/*.md
+
+.DS_Store
+
+# local Claude Code settings and skills
+.claude/
